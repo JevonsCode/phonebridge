@@ -2,6 +2,10 @@
 
 This document records evidence, not planned capabilities. Update it when tests finish. No private phone data, screenshots, tokens or serial numbers belong here.
 
+## v0.9.0 USB quick connect and control indicators (2026-11-28)
+
+See the [0.9.0 release record](release-v0.9.0.md) for the in-place upgrade, USB pairing/unplug/replug, four-client queue competition, Super Island notification, screen-edge indicator, share-flow drafts and remaining limits.
+
 ## v0.7.0 integration (2026-10-23)
 
 See the [0.7.0 release record](release-v0.7.0.md) for combined test results, the final APK identity, physical Mac/Android upgrade, two MCP clients sharing one real phone, file-transfer evidence and remaining limits.
