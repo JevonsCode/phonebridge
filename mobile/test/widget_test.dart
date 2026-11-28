@@ -18,6 +18,7 @@ void main() {
   bool? accessibilityAuthorized;
   var lastError = '';
   var usbPending = false;
+  var usbHost = false;
   Completer<void>? desktopStart;
   PlatformException? desktopFailure;
   setUp(() {
@@ -33,6 +34,7 @@ void main() {
     accessibilityAuthorized = null;
     lastError = '';
     usbPending = false;
+    usbHost = false;
     reconnecting = false;
     desktopStart = null;
     desktopFailure = null;
@@ -77,6 +79,8 @@ void main() {
           if (call.method == 'status') {
             return {
               'usbPairingPending': usbPending,
+              'usbHostWithoutPhoneBridge': usbHost,
+              'adbEnabled': false,
               'accessibilityEnabled': accessibility,
               'accessibilityAuthorized': ?accessibilityAuthorized,
               'reconnecting': reconnecting,
@@ -166,6 +170,28 @@ void main() {
     final consent = tester.widget<CheckboxListTile>(find.byKey(const Key('consent')));
     expect(consent.value, isFalse);
     expect(calls.where((c) => c.method == 'connect'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a computer without PhoneBridge gets a download hint once per plug-in', (
+    tester,
+  ) async {
+    usbHost = true;
+    await tester.pumpWidget(const PhoneBridgeApp());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('usb-desktop-hint')), findsOneWidget);
+    expect(find.textContaining('其他系统暂不支持'), findsOneWidget);
+    expect(find.textContaining('开启 USB 调试'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭提示'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('usb-desktop-hint')), findsNothing);
+    usbHost = false;
+    await tester.pump(const Duration(seconds: 1));
+    usbHost = true;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('usb-desktop-hint')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -40,8 +40,13 @@ object AutomationPreferences {
     fun setRandomControlDelay(context: Context, enabled: Boolean) = save(context, "randomControlDelay", enabled)
     fun clipboardAccessEnabled(context: Context): Boolean = read(context, "clipboardAccessEnabled")
     fun setClipboardAccessEnabled(context: Context, enabled: Boolean) = save(context, "clipboardAccessEnabled", enabled)
-    fun showControlIndicator(context: Context) = read(context, "showControlIndicator")
-    fun setShowControlIndicator(context: Context, enabled: Boolean) = save(context, "showControlIndicator", enabled)
+    /** cyber (default), blue or off; stored apart from the boolean switches. */
+    fun controlIndicatorStyle(context: Context): String =
+        ControlIndicatorPolicy.normalize(preferences(context).getString("controlIndicatorStyle", null))
+    fun setControlIndicatorStyle(context: Context, style: String) {
+        require(style in ControlIndicatorPolicy.styles) { "Unknown indicator style." }
+        check(preferences(context).edit().putString("controlIndicatorStyle", style).commit()) { "Could not save indicator style." }
+    }
     fun protectConnectionControls(context: Context): Boolean = read(context, "protectConnectionControls")
     fun setProtectConnectionControls(context: Context, enabled: Boolean) = save(context, "protectConnectionControls", enabled)
 }

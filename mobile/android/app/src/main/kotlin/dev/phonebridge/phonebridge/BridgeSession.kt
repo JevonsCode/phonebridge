@@ -48,6 +48,9 @@ object BridgeSession {
     private val usbHints = UsbLinkHints(SystemClock::elapsedRealtime)
     private var controlStartedAt = 0L
     private var lastNotification: String? = null
+    // USB data link to a computer, and the last USB hint from a PhoneBridge desktop (elapsed ms).
+    private var usbHostSince: Long? = null
+    private var lastUsbHintAt = 0L
     private val control = ControlLeaseManager(SystemClock::elapsedRealtime, localUseActive = { localUse.active })
     private val operationScope = SessionOperationScope()
     private var lastAuthority: ControlLeaseManager.Lease? = null
@@ -178,6 +181,8 @@ object BridgeSession {
             "deviceId" to deviceId, "deviceName" to Build.MODEL,
             "selectedViaUsb" to (selected?.connected == true && selected.viaUsb),
             "usbRouteAvailable" to (usbHints.size > 0),
+            "usbHostWithoutPhoneBridge" to UsbLinkPolicy.hostWithoutDesktop(usbHostSince, lastUsbHintAt, SystemClock.elapsedRealtime()),
+            "adbEnabled" to (context?.let { runCatching { android.provider.Settings.Global.getInt(it.contentResolver, android.provider.Settings.Global.ADB_ENABLED, 0) == 1 }.getOrDefault(false) } ?: false),
             "controlStartedAt" to controlStartedAt) + notificationCapabilities()
     }
     private fun notificationCapabilities(): Map<String, Any> {
@@ -270,10 +275,13 @@ object BridgeSession {
         return native
     }
     fun connect(url: String, token: String, allowInsecureLocal: Boolean, allowed: List<String>, remember: Boolean = true,
-                replaceAllowedPackages: Boolean = false, suggestedName: String = "") {
+                replaceAllowedPackages: Boolean = false, suggestedName: String = "", allowAllApps: Boolean = false) {
         val native = requireReady(); initialize(native)
+        // New computers default to every eligible installed app (owner request); a re-paired
+        // computer keeps its earlier grants unless the owner edited the list in this form.
+        val packages = if (allowAllApps && !replaceAllowedPackages) AppAccessCatalog.eligiblePackages(native) else allowed.distinct()
         val record = computers.forConnection(TrustedPairing(EndpointPolicy.validate(url, allowInsecureLocal), token,
-            allowInsecureLocal, allowed.distinct(), false, true, UUID.randomUUID().toString()), replaceAllowedPackages)
+            allowInsecureLocal, packages, false, true, UUID.randomUUID().toString()), replaceAllowedPackages)
         validatePairing(record)
         transports.remove("temporary")?.let { close(it) }
         if (remember) {
@@ -309,7 +317,7 @@ object BridgeSession {
         requireOwnerUnlocked()
         val record = if (draft) {
             val requested = TrustedPairing(EndpointPolicy.validate(url, true), token, true,
-                listOf(context!!.packageName, "com.tencent.mm"), false, true)
+                AppAccessCatalog.eligiblePackages(context!!), false, true)
             validatePairing(requested)
             computers.forConnection(requested)
         } else computers.active?.pairing ?: selectedTransport()?.record
@@ -388,9 +396,7 @@ object BridgeSession {
         val previous = entry(id)?.pairing ?: transports[id]?.record
             ?: throw BridgeFailure("NO_SAVED_PAIRING", "Connect a computer once before enabling automation.")
         val value = context!!
-        val packages = AppAccessCatalog.list(value, previous.packages)
-            .filter { it["protected"] != true && (it["installed"] == true || it["packageName"] in previous.packages) }
-            .map { it["packageName"] as String }.distinct()
+        val packages = (AppAccessCatalog.eligiblePackages(value) + previous.packages.filter { it !in AppAccessCatalog.protectedPackages(value) }).distinct()
         val record = previous.copy(packages = packages, actionsEnabled = true, resumeAllowed = true)
         validatePairing(record)
         val inbox = fileInbox!!
@@ -497,6 +503,10 @@ object BridgeSession {
         broadcastStatus(); showNotification()
     }
 
+    fun usbHostChanged(connected: Boolean) {
+        if (!connected) usbHostSince = null else if (usbHostSince == null) usbHostSince = SystemClock.elapsedRealtime()
+    }
+
     /** Android reports the USB data connection ended; loopback routes are no longer reachable. */
     fun usbDisconnected() {
         if (usbHints.size == 0) return
@@ -511,6 +521,7 @@ object BridgeSession {
     fun usbLinkOffered(value: Context, digest: String, port: Int): String {
         initialize(value)
         if (!UsbLinkPolicy.validDigest(digest) || !UsbLinkPolicy.validPort(port)) return "invalid"
+        lastUsbHintAt = SystemClock.elapsedRealtime()
         if (!loaded) return "storage_unavailable"
         val c = computers.entries.find { UsbLinkPolicy.tokenDigest(it.pairing.token) == digest }
         // Keep the route even for an unpaired computer: the owner may confirm its pairing later.
@@ -546,6 +557,7 @@ object BridgeSession {
     /** First pairing over USB: remember the route so the owner's confirmation connects through it. */
     fun usbPairingOffered(token: String, port: Int) {
         EndpointPolicy.validateToken(token)
+        lastUsbHintAt = SystemClock.elapsedRealtime()
         usbHints.offer(UsbLinkPolicy.tokenDigest(token), port)
     }
     fun isKnownToken(token: String): Boolean = computers.entries.any { it.pairing.token == token }

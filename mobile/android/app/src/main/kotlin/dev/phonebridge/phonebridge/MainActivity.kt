@@ -63,10 +63,9 @@ class MainActivity : FlutterActivity() {
                             AutomationPreferences.setRandomControlDelay(this, enabled)
                             result.success(null)
                         }
-                        "getShowControlIndicator" -> result.success(AutomationPreferences.showControlIndicator(this))
-                        "setShowControlIndicator" -> {
-                            val enabled = call.argument<Boolean>("enabled") ?: throw IllegalArgumentException("enabled must be a boolean.")
-                            AutomationPreferences.setShowControlIndicator(this, enabled)
+                        "getControlIndicatorStyle" -> result.success(AutomationPreferences.controlIndicatorStyle(this))
+                        "setControlIndicatorStyle" -> {
+                            AutomationPreferences.setControlIndicatorStyle(this, call.argument<String>("style") ?: "")
                             BridgeSession.refreshControlIndicator()
                             result.success(null)
                         }
@@ -220,6 +219,7 @@ class MainActivity : FlutterActivity() {
                                 call.argument<Boolean>("remember") ?: true,
                                 call.argument<Boolean>("replaceAllowedPackages") == true,
                                 call.argument<String>("name") ?: "",
+                                call.argument<Boolean>("allowAllApps") == true,
                             )
                             result.success(BridgeSession.status())
                         }

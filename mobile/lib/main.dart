@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'design.dart';
+import 'control_indicator_setting.dart';
 import 'package:flutter/foundation.dart';
 import 'pairing.dart';
 import 'pairing_scanner.dart';
@@ -54,6 +55,7 @@ const _retryNotices = {
   'Connection timed out. Reconnecting to the trusted computer.',
   'Desktop disconnected. Reconnecting to the trusted computer.',
   'Observation timed out. Reconnecting to the trusted computer.',
+  'Saved computer address is unavailable. Finding this computer on the current network.',
 };
 
 class _ConnectionPageState extends State<ConnectionPage> {
@@ -74,6 +76,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
   bool pairingPrefilled = false;
   // Set when the pairing form was pre-filled by a USB-debugging-authorized computer.
   String? usbPairingName;
+  // The owner closed the "computer has no PhoneBridge" card for this plug-in.
+  bool usbDesktopHintDismissed = false;
   int tab = 0;
   int automationRevision = 0;
   bool showPairing = false, manual = false;
@@ -213,6 +217,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
       if (mounted) {
         final wasActive = connected || connecting;
         setState(() {
+          if (next?['usbHostWithoutPhoneBridge'] != true) {
+            usbDesktopHintDismissed = false;
+          }
           status = next ?? {};
           completePairingIfConnected();
           if (connected || !autoReconnect) {
@@ -323,6 +330,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
       'allowInsecureLocal': insecureLocal,
       'remember': remember,
       'replaceAllowedPackages': packagesEdited,
+      'allowAllApps': !packagesEdited,
       if (usbPairingName?.isNotEmpty == true) 'name': usbPairingName,
       'packages': packages.text
           .split(RegExp(r'[\s,;]+'))
@@ -873,6 +881,11 @@ class _ConnectionPageState extends State<ConnectionPage> {
         ),
       ],
       const SizedBox(height: 32),
+      if (status['usbHostWithoutPhoneBridge'] == true &&
+          !usbDesktopHintDismissed) ...[
+        usbDesktopHint(),
+        const SizedBox(height: 16),
+      ],
       if (hasSavedPairing || connected || computers.isNotEmpty) ...[
         SurfaceGroup(
           children: [
@@ -1057,11 +1070,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
           subtitle: '每次 AI 操作前随机等待 0.3～1.3 秒',
         ),
         OperationTrailSetting(),
-        AutomationSetting(
-          preference: 'ShowControlIndicator',
-          title: '显示 AI 控制提示',
-          subtitle: 'AI 控制时在屏幕顶部显示蓝色细线，通知中同步显示控制方',
-        ),
+        ControlIndicatorSetting(),
       ],
     ),
     const SizedBox(height: 12),
@@ -1278,6 +1287,72 @@ class _ConnectionPageState extends State<ConnectionPage> {
 
   static const usbHelp =
       '在手机「开发者选项」开启 USB 调试，插上数据线后，在系统弹窗中确认电脑指纹并勾选「始终允许」。电脑端 PhoneBridge 检测到手机后会发起配对，你在手机上核对并确认一次即可；之后插线会自动走 USB 连接，拔线后自动改用无线网络。\n\n电脑需要安装 Android platform-tools（adb）。PhoneBridge 只使用 adb 建立网络隧道和发送配对请求，不安装 App、不模拟点击，也无需开启「USB 调试（安全设置）」。\n\n撤销：在「开发者选项」点「撤销 USB 调试授权」或关闭 USB 调试；在「设置 → 已记住的电脑」删除电脑会同时删除配对。锁屏、PIN 和指纹始终由系统处理。';
+
+  static const desktopDownloadUrl = 'https://xn--8ovp9s.xn--m8txu.com/phonebridge/#downloads';
+
+  /// The phone cannot install software on a computer or see its operating system over USB.
+  /// It points to the website, which recommends the Mac or Windows package for that computer.
+  Widget usbDesktopHint() => SurfaceGroup(
+    key: const Key('usb-desktop-hint'),
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.usb_rounded, size: 22, color: muted),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr(context, '这台电脑还没有连上 PhoneBridge'),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    tr(
+                      context,
+                      status['adbEnabled'] == true
+                          ? '在电脑浏览器打开下面的网址，安装或更新 PhoneBridge 电脑版（0.9.0 及以上）。网页会按 Mac 或 Windows 推荐安装包，其他系统暂不支持。之后插线即可确认配对。'
+                          : '在电脑浏览器打开下面的网址，安装或更新 PhoneBridge 电脑版（0.9.0 及以上，支持 Mac 和 Windows，其他系统暂不支持）。想插线直连，还需在「开发者选项」开启 USB 调试并允许这台电脑。',
+                    ),
+                    style: const TextStyle(fontSize: 12, color: muted, height: 1.6),
+                  ),
+                  const SizedBox(height: 8),
+                  const SelectableText(
+                    'https://有点.意思.com/phonebridge/',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                  TextButton.icon(
+                    key: const Key('copy-desktop-url'),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        const ClipboardData(text: desktopDownloadUrl),
+                      );
+                      if (mounted) notify(tr(context, '已复制网址'));
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: Text(tr(context, '复制网址')),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: tr(context, '关闭提示'),
+              onPressed: () => setState(() => usbDesktopHintDismissed = true),
+              icon: const Icon(Icons.close_rounded, size: 20),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  Widget protectWhen(bool protect, String name, Widget child) =>
+      protect ? ProtectedControl(name: name, child: child) : child;
 
   Future<void> showLanguage() async {
     final owner = AppLanguage.of(context);
@@ -1628,9 +1703,12 @@ class _ConnectionPageState extends State<ConnectionPage> {
                               Wrap(
                                 spacing: 8,
                                 children: [
-                                  ProtectedControl(
-                                    name: 'computer-resume',
-                                    child: TextButton(
+                                  // Protection guards against an AI disconnecting a computer.
+                                  // Resuming a trusted computer stays available to AI.
+                                  protectWhen(
+                                    computer['resumeAllowed'] == true,
+                                    'computer-resume',
+                                    TextButton(
                                       key: Key('resume-${computer['id']}'),
                                       onPressed: disabled || !enabled
                                           ? null
@@ -1840,7 +1918,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
             title: '允许访问的应用',
             subtitle: packagesEdited
                 ? '${packages.text.split('\n').length} ${tr(context, '个应用 · 点击修改')}'
-                : '点击查看或修改；重新配对会保留原授权',
+                : '默认全部应用 · 点击修改；重新配对会保留原授权',
             onTap: busy ? null : () => openAppAccess(draft: true),
           ),
         ],

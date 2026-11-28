@@ -548,9 +548,24 @@ const _english = <String, String>{
   '空闲时任意电脑可直接使用；有人操作时自动排队。':
       'Any computer can use the phone when idle. Tasks queue automatically while another is operating.',
   '其他系统': 'Other OS',
-  '显示 AI 控制提示': 'Show AI control indicator',
-  'AI 控制时在屏幕顶部显示蓝色细线，通知中同步显示控制方':
-      'Shows a thin blue line at the top of the screen while AI controls the phone; the notification names the controller',
+  '这台电脑还没有连上 PhoneBridge': 'This computer is not running PhoneBridge yet',
+  '在电脑浏览器打开下面的网址，安装或更新 PhoneBridge 电脑版（0.9.0 及以上）。网页会按 Mac 或 Windows 推荐安装包，其他系统暂不支持。之后插线即可确认配对。':
+      'Open the address below in a browser on the computer and install or update PhoneBridge for desktop (0.9.0 or later). The page recommends the Mac or Windows package; other systems are not supported yet. Then plug in to confirm pairing.',
+  '在电脑浏览器打开下面的网址，安装或更新 PhoneBridge 电脑版（0.9.0 及以上，支持 Mac 和 Windows，其他系统暂不支持）。想插线直连，还需在「开发者选项」开启 USB 调试并允许这台电脑。':
+      'Open the address below in a browser on the computer and install or update PhoneBridge for desktop (0.9.0 or later; Mac and Windows, other systems are not supported yet). To connect by cable, also turn on USB debugging in Developer options and allow this computer.',
+  '已复制网址': 'Address copied',
+  '复制网址': 'Copy address',
+  '关闭提示': 'Dismiss',
+  '默认全部应用 · 点击修改；重新配对会保留原授权':
+      'All apps by default · Tap to change; re-pairing keeps earlier grants',
+  'AI 控制提示': 'AI control indicator',
+  '赛博光效': 'Cyber glow',
+  '蓝色边框': 'Blue edge',
+  '不显示': 'Hidden',
+  'AI 控制手机时在屏幕四周显示光效，你自己用手机时自动隐藏。光效不会挡住点击，也不会出现在 AI 的截图里。':
+      'Shows a glow around the screen while AI controls the phone and hides it while you use the phone. It never blocks taps and never appears in AI screenshots.',
+  '无法读取控制提示设置，请重试': 'Could not read the indicator setting. Try again.',
+  '无法保存控制提示设置，请重试': 'Could not save the indicator setting. Try again.',
   '确认 USB 连接的电脑': 'Confirm the USB computer',
   '这台电脑已通过 USB 调试授权发起配对。核对名称和地址，勾选选项后点「连接」；之后插线会自动连接。':
       'This computer started pairing through USB debugging you authorized. Check its name and address, tick the options and tap Connect. Afterwards, plugging in connects automatically.',
@@ -616,6 +631,8 @@ const _chineseNative = <String, String>{
   'Accessibility service stopped.': '无障碍服务已停止，请重新开启',
   'Saved pairing could not be removed. Try again.': '无法删除保存的配对，请重试',
   'Waiting for the phone to be unlocked.': '正在等待手机解锁',
+  'Saved computer address is unavailable. Finding this computer on the current network.':
+      '电脑地址已变化，正在当前网络中查找这台电脑',
   'Could not persist Stop. Forget this computer before closing PhoneBridge.':
       '无法保存暂停状态，请在关闭 PhoneBridge 前忘记这台电脑',
 };

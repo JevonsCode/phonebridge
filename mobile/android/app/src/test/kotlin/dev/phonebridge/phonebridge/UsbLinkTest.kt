@@ -79,4 +79,14 @@ class UsbLinkTest {
         assertTrue(alias.contains("android:permission=\"android.permission.DUMP\""))
         assertTrue(manifest.contains("android.permission.POST_PROMOTED_NOTIFICATIONS"))
     }
+
+    @Test fun computerWithoutDesktopIsReportedOnlyAfterAGracePeriod() {
+        assertFalse(UsbLinkPolicy.hostWithoutDesktop(null, 0, 100_000))
+        assertFalse(UsbLinkPolicy.hostWithoutDesktop(90_000, 0, 100_000))
+        assertTrue(UsbLinkPolicy.hostWithoutDesktop(70_000, 0, 100_000))
+        // A desktop announced itself after this plug-in.
+        assertFalse(UsbLinkPolicy.hostWithoutDesktop(70_000, 75_000, 100_000))
+        // An announcement from an earlier plug-in does not count.
+        assertTrue(UsbLinkPolicy.hostWithoutDesktop(70_000, 60_000, 100_000))
+    }
 }

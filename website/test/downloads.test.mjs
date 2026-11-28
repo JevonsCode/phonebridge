@@ -75,6 +75,12 @@ test('unsupported systems keep the platform chooser', async () => {
     { userAgentData: hints('Android', 'x86') }]) {
     assert.equal((await visit(nav)).primary.href, '#downloads');
   }
+  // Linux/ChromeOS desktops are told plainly that no desktop package exists.
+  for (const nav of [{ platform: 'Linux x86_64' }, { platform: 'Linux', userAgent: 'CrOS' }]) {
+    const { note } = await visit(nav);
+    assert.equal(note.hidden, false);
+    assert.match(note.textContent, /Windows 10\/11/);
+  }
 });
 
 test('without scripts both languages link to the chooser and all installers', () => {

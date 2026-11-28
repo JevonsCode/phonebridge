@@ -4,16 +4,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ControlIndicatorPolicyTest {
-    @Test fun lineStaysInsideTheStatusBar() {
-        assertEquals(10, ControlIndicatorPolicy.heightPx(2.625f, 144))
-        assertEquals(6, ControlIndicatorPolicy.heightPx(1.5f, 6 ))
-        assertEquals(3, ControlIndicatorPolicy.heightPx(3f, 3))
-        assertEquals(0, ControlIndicatorPolicy.heightPx(3f, 0))
-        assertEquals(2, ControlIndicatorPolicy.heightPx(0.25f, 100))
+    @Test fun cyberIsTheDefaultAndUnknownValuesFallBack() {
+        assertEquals("cyber", ControlIndicatorPolicy.normalize(null))
+        assertEquals("cyber", ControlIndicatorPolicy.normalize("rainbow"))
+        assertEquals("blue", ControlIndicatorPolicy.normalize("blue"))
+        assertEquals("off", ControlIndicatorPolicy.normalize("off"))
     }
 
-    @Test fun indicatorIsOnByDefaultAndOtherDefaultsAreUnchanged() {
-        assertEquals(true, AutomationPreferenceDefaults.value("showControlIndicator"))
-        assertEquals(false, AutomationPreferenceDefaults.value("tapJitter"))
+    @Test fun sweepCompletesOneTurnEveryFourSeconds() {
+        assertEquals(0f, ControlIndicatorPolicy.sweepDegrees(0), 0.001f)
+        assertEquals(90f, ControlIndicatorPolicy.sweepDegrees(1000), 0.001f)
+        assertEquals(0f, ControlIndicatorPolicy.sweepDegrees(4000), 0.001f)
     }
 }

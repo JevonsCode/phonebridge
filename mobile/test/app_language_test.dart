@@ -165,7 +165,7 @@ void main() {
             'status',
             'getLanguagePreference',
             'getShowOperationTrails',
-            'getShowControlIndicator',
+            'getControlIndicatorStyle',
             'getTapJitter',
             'getRandomControlDelay',
             'getAutoReceiveFilesEnabled',

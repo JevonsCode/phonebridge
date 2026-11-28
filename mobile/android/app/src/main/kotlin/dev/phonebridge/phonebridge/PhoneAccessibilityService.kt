@@ -85,7 +85,11 @@ class PhoneAccessibilityService : AccessibilityService() {
             override fun onReceive(context: android.content.Context, intent: Intent) {
                 when (intent.action) {
                     Intent.ACTION_USER_PRESENT -> BridgeSession.ownerUnlocked()
-                    USB_STATE -> if (!intent.getBooleanExtra("connected", false)) BridgeSession.usbDisconnected()
+                    USB_STATE -> {
+                        val connected = intent.getBooleanExtra("connected", false)
+                        BridgeSession.usbHostChanged(connected && intent.getBooleanExtra("configured", false))
+                        if (!connected) BridgeSession.usbDisconnected()
+                    }
                 }
             }
         }
@@ -105,6 +109,7 @@ class PhoneAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (operationTrail.ownsEvent(event)) return
+        if (event != null && controlIndicator.owns(event.windowId)) return
         if (event != null && BridgeSession.localUse.accessibilityEvent(event.eventType,
                 event.packageName?.toString(), event.eventTime)) BridgeSession.localInputDetected()
         // A clock/status-bar refresh outside our verified screenshot crop does
@@ -922,9 +927,16 @@ class PhoneAccessibilityService : AccessibilityService() {
     private fun screenshot(generation: Long, complete: (JSONObject?, BridgeFailure?) -> Unit) {
         val scope = windowScope()
         requireClearCrop(scope)
+        controlIndicator.beginCapture { try { captureScreen(scope, generation, complete) } catch (e: BridgeFailure) { controlIndicator.endCapture(); complete(null, e) }
+            catch (_: Exception) { controlIndicator.endCapture(); complete(null, BridgeFailure("SCREENSHOT_UNAVAILABLE", "Screenshot is unavailable.")) } }
+    }
+
+    private fun captureScreen(scope: WindowScope, generation: Long, complete: (JSONObject?, BridgeFailure?) -> Unit) {
+        requireSession(generation)
         val epoch = uiEpoch
         takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(screenshot: ScreenshotResult) {
+                controlIndicator.endCapture()
                 val hardware = screenshot.hardwareBuffer
                 var source: Bitmap? = null
                 try {
@@ -970,6 +982,7 @@ class PhoneAccessibilityService : AccessibilityService() {
             }
 
             override fun onFailure(errorCode: Int) {
+                controlIndicator.endCapture()
                 if (!BridgeSession.isOperationCurrent(generation)) {
                     complete(null, BridgeFailure("CONTROL_EXPIRED", "The control task ended during capture."))
                 } else complete(null, BridgeFailure("SCREENSHOT_UNAVAILABLE",

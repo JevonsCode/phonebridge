@@ -57,6 +57,9 @@
     } else if (os === 'ios') {
       showChoice('#downloads', localize('查看可用版本', 'View available downloads'),
         localize('目前手机端支持 Android，暂无 iOS 版。', 'The mobile app is available for Android. An iOS app is not available yet.'));
+    } else {
+      showChoice('#downloads', localize('查看可用版本', 'View available downloads'),
+        localize('电脑版支持 Windows 10/11（x64）和 macOS 13 及以上，这台电脑的系统暂无安装包。', 'The desktop app supports Windows 10/11 (x64) and macOS 13 or later. There is no package for this system yet.'));
     }
   }
 

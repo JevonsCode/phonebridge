@@ -25,6 +25,10 @@ object UsbLinkPolicy {
     }
     fun isLoopback(endpoint: String) = endpoint.startsWith("ws://127.0.0.1:")
 
+    /** A computer data link with no PhoneBridge desktop announcement for 20 s since plug-in. */
+    fun hostWithoutDesktop(hostSince: Long?, lastHintAt: Long, now: Long, graceMillis: Long = 20_000): Boolean =
+        hostSince != null && now - hostSince >= graceMillis && lastHintAt < hostSince
+
     /** Result returned to `am broadcast`; the desktop maps it to its own UI state. */
     fun linkState(known: Boolean, resumeAllowed: Boolean, accessibility: Boolean, unlocked: Boolean,
                   connected: Boolean, viaUsb: Boolean, connecting: Boolean): String = when {

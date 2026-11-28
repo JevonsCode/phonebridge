@@ -34,6 +34,10 @@ object AppAccessCatalog {
         }.sortedWith { a, b -> collator.compare(a["name"] as String, b["name"] as String) }
     }
 
+    /** Installed, selectable apps (including the system share sheet); never protected system surfaces. */
+    fun eligiblePackages(context: Context): List<String> = list(context, emptyList())
+        .filter { it["protected"] != true && it["installed"] == true }.map { it["packageName"] as String }.distinct()
+
     fun shareSheetPackage(context: Context): String? = try {
         context.packageManager.resolveActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/*"), null), 0)
             ?.activityInfo?.packageName

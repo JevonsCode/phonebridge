@@ -553,6 +553,7 @@ void main() {
         'allowInsecureLocal': true,
         'remember': true,
         'replaceAllowedPackages': false,
+        'allowAllApps': true,
         'packages': ['dev.phonebridge.phonebridge', 'com.tencent.mm'],
       });
       await tester.pumpWidget(const SizedBox());

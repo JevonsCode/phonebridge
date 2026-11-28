@@ -119,7 +119,7 @@ export type UsbStatus = { available: boolean; adbFound: boolean; loopbackPort?: 
 
 type WatcherOptions = {
   token: string; phonePort: number; loopbackPort: () => number | undefined; endpoint: () => string | undefined;
-  runner?: AdbRunner; adbPath?: string | null; intervalMs?: number; announceMs?: number; computerName?: string;
+  runner?: AdbRunner; adbPath?: string | null; intervalMs?: number; announceMs?: number; retryMs?: number; computerName?: string;
   now?: () => number; autoPair?: boolean;
 };
 
@@ -174,8 +174,11 @@ export class UsbLinkWatcher {
           announcedAt: 0, pairRequested: previous?.pairRequested ?? false });
         continue;
       }
-      const due = !previous || previous.announcedAt === 0 || this.now() - previous.announcedAt >= (this.options.announceMs ?? 30000) ||
-        !['connected_usb', 'connected_wireless'].includes(previous.state);
+      // Re-announce every 30 s while connected and every 10 s otherwise; each announcement
+      // starts a short-lived `am` process on the phone, so do not repeat it on every 3 s scan.
+      const connected = !!previous && ['connected_usb', 'connected_wireless'].includes(previous.state);
+      const due = !previous || previous.announcedAt === 0 ||
+        this.now() - previous.announcedAt >= (connected ? this.options.announceMs ?? 30000 : this.options.retryMs ?? 10000);
       if (!due || !loopback) { if (!previous) this.phones.set(device.serial, { ...base, state: 'waiting', announcedAt: 0, pairRequested: false }); continue; }
       const phone = await this.announce(runner, device.serial, loopback, previous?.pairRequested ?? false);
       this.phones.set(device.serial, { ...base, ...phone });
