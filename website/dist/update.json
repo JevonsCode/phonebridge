@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "versionName": "0.8.1",
-  "versionCode": 4032,
-  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.8.1/phonebridge-0.8.1-arm64.apk",
-  "sha256": "25e4615775222370bb27ef69ef6a53df22ac7ffcf46d4f735dff2fbd379dc0ae",
-  "size": 38784296,
-  "notes": "安卓新增「点击抖动」和「随机操作延迟」，可在设置中分别开启。Mac 和 Windows 继续使用 0.8.0 即可。"
+  "versionName": "0.9.0",
+  "versionCode": 4033,
+  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.9.0/phonebridge-0.9.0-arm64.apk",
+  "sha256": "8e7c4727894176e42476d741320f56858517bdc4067b0a121abf4da9be8f21eb",
+  "size": 38806928,
+  "notes": "- 新增 USB 快连：手机开启 USB 调试并允许这台电脑后，插线即可在手机上确认配对，不用扫码；之后插线自动走 USB，拔线自动改用无线。\n- AI 控制手机时，屏幕四周显示光效（赛博光效 / 蓝色边框 / 不显示，可在设置中切换）；支持的系统会在超级岛或状态栏显示「AI 控制」和排队数量。\n- 新配对的电脑默认允许全部应用，可勾选「系统分享面板」完成分享流程；插到还没装 PhoneBridge 的电脑时，手机会提示下载电脑版。\n- 修复已连接时仍显示「正在等待手机解锁」（#16）、网络抖动后电脑被误暂停、分享时 AI 被误判为本机操作而暂停等问题。\n\n请同时更新电脑端和安卓端。USB 快连需要电脑安装 Android platform-tools（adb）。"
 }
