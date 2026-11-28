@@ -74,6 +74,8 @@ jobs:
           npm test
       - name: Test macOS lifecycle and private dashboard
         run: node --test desktop/test/macos.test.mjs
+      - name: Test macOS upgrade policy
+        run: node --test desktop/test/upgrade-policy.test.mjs
       - name: Test dashboard upgrade isolation
         run: node --test desktop/test/client-reuse.test.mjs
       - name: Test dashboard USB status

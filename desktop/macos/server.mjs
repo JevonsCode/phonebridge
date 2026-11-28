@@ -11,6 +11,14 @@ import { pairingUri } from '../../bridge/dist/pairing.js';
 import QRCode from '../../bridge/node_modules/qrcode/lib/index.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+export const UPGRADE_WAITING = 'An AI task is using a phone. PhoneBridge will finish updating its background service when the phone is idle.';
+/** True only while a connected phone has an AI task controlling, queued or executing. */
+export function upgradeBlocked(status) {
+  if (!status?.connected) return false;
+  if (!Array.isArray(status.devices)) return status.busy === true;
+  return status.devices.some(device => device?.connected === true &&
+    (device.busy === true || device.controlling === true || (Number.isInteger(device.waitingCount) && device.waitingCount > 0)));
+}
 export async function main(args = process.argv.slice(2)) {
   if (args.includes('--report-path') && !args.includes('--diagnose')) throw new Error('--report-path requires --diagnose.');
   if (args.includes('--self-test')) {
@@ -47,7 +55,9 @@ export async function main(args = process.argv.slice(2)) {
       const next = { ...config, hostAddress: address };
       // A non-owned/occupied endpoint is never stopped. Registration checks exact job ownership.
       const current = await authenticatedStatus(saved ?? config, token).catch(() => undefined);
-      if (current?.connected && saved && (saved.projectRoot !== config.projectRoot || saved.nodePath !== config.nodePath || saved.runtimeRevision !== config.runtimeRevision)) throw new Error('Disconnect the phone before moving or upgrading the desktop App.');
+      // Connected phones reconnect by themselves after the service restarts; only an active AI
+      // task (control, queue or in-flight command) postpones the upgrade, which then retries.
+      if (upgradeBlocked(current) && saved && (saved.projectRoot !== config.projectRoot || saved.nodePath !== config.nodePath || saved.runtimeRevision !== config.runtimeRevision)) throw new Error(UPGRADE_WAITING);
       const result = await installService({ config: next, previous:saved, configFile:path, probe: next => authenticatedStatus(next,token) });
       Object.assign(config, next);
       config.mcpLauncherPath = join(dirname(path), 'bin', 'phonebridge-mcp');
@@ -71,9 +81,13 @@ export async function main(args = process.argv.slice(2)) {
     mcpConfiguration:()=>createMcpConfiguration(config,config.credentialFile),startupError:()=>errorMessage });
   if (!args.includes('--native-window') && !args.includes('--no-open')) spawn('/usr/bin/open',[dashboard.url],{stdio:'ignore'}).unref();
   console.log(JSON.stringify(nativeReady(args,dashboard.url)));
-  void start().catch(()=>{});
+  let upgradeRetry;
+  const startOrWait = () => start().catch(error => {
+    if (error.message === UPGRADE_WAITING && !stopping) { upgradeRetry = setTimeout(startOrWait, 15000); }
+  });
+  void startOrWait();
   let stopping=false;
-  const stop=async()=>{if(stopping)return;stopping=true;await dashboard.close();};
+  const stop=async()=>{if(stopping)return;stopping=true;clearTimeout(upgradeRetry);await dashboard.close();};
   process.on('SIGINT',()=>void stop());process.on('SIGTERM',()=>void stop());
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(error => {

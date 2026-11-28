@@ -25,6 +25,9 @@ object UsbLinkPolicy {
     }
     fun isLoopback(endpoint: String) = endpoint.startsWith("ws://127.0.0.1:")
 
+    fun <T> preferredEntry(matches: List<T>, connected: (T) -> Boolean, resumable: (T) -> Boolean): T? =
+        matches.firstOrNull(connected) ?: matches.firstOrNull(resumable) ?: matches.firstOrNull()
+
     /** A computer data link with no PhoneBridge desktop announcement for 20 s since plug-in. */
     fun hostWithoutDesktop(hostSince: Long?, lastHintAt: Long, now: Long, graceMillis: Long = 20_000): Boolean =
         hostSince != null && now - hostSince >= graceMillis && lastHintAt < hostSince

@@ -89,4 +89,16 @@ class UsbLinkTest {
         // An announcement from an earlier plug-in does not count.
         assertTrue(UsbLinkPolicy.hostWithoutDesktop(70_000, 60_000, 100_000))
     }
+
+    @Test fun duplicateSavedEntriesPreferTheLiveOrResumableOne() {
+        data class Entry(val name: String, val connected: Boolean, val resume: Boolean)
+        val old = Entry("old address", false, false)
+        val live = Entry("current address", true, true)
+        val resumable = Entry("waiting", false, true)
+        val pick = { list: List<Entry> -> UsbLinkPolicy.preferredEntry(list, { it.connected }, { it.resume }) }
+        assertEquals(live, pick(listOf(old, resumable, live)))
+        assertEquals(resumable, pick(listOf(old, resumable)))
+        assertEquals(old, pick(listOf(old)))
+        assertNull(pick(emptyList()))
+    }
 }

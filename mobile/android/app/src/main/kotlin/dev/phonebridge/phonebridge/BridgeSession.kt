@@ -523,7 +523,10 @@ object BridgeSession {
         if (!UsbLinkPolicy.validDigest(digest) || !UsbLinkPolicy.validPort(port)) return "invalid"
         lastUsbHintAt = SystemClock.elapsedRealtime()
         if (!loaded) return "storage_unavailable"
-        val c = computers.entries.find { UsbLinkPolicy.tokenDigest(it.pairing.token) == digest }
+        // One desktop identity can be saved more than once (re-paired after an address change).
+        // Report and reconnect the live or resumable entry, never an older paused duplicate.
+        val c = UsbLinkPolicy.preferredEntry(computers.entries.filter { UsbLinkPolicy.tokenDigest(it.pairing.token) == digest },
+            connected = { transports[it.id]?.connected == true }, resumable = { it.pairing.resumeAllowed })
         // Keep the route even for an unpaired computer: the owner may confirm its pairing later.
         val fresh = usbHints.offer(digest, port)
         if (c != null && c.pairing.resumeAllowed && service != null) {
