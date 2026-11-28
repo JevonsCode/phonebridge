@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "versionName": "0.9.0",
-  "versionCode": 4033,
-  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.9.0/phonebridge-0.9.0-arm64.apk",
-  "sha256": "8e7c4727894176e42476d741320f56858517bdc4067b0a121abf4da9be8f21eb",
+  "versionName": "0.9.1",
+  "versionCode": 4034,
+  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.9.1/phonebridge-0.9.1-arm64.apk",
+  "sha256": "57c4b9b6eecae73a538634aa3a8f5f2747eee9ad62702ca7a4ee1ee6f6024b84",
   "size": 38806928,
-  "notes": "- 新增 USB 快连：手机开启 USB 调试并允许这台电脑后，插线即可在手机上确认配对，不用扫码；之后插线自动走 USB，拔线自动改用无线。\n- AI 控制手机时，屏幕四周显示光效（赛博光效 / 蓝色边框 / 不显示，可在设置中切换）；支持的系统会在超级岛或状态栏显示「AI 控制」和排队数量。\n- 新配对的电脑默认允许全部应用，可勾选「系统分享面板」完成分享流程；插到还没装 PhoneBridge 的电脑时，手机会提示下载电脑版。\n- 修复已连接时仍显示「正在等待手机解锁」（#16）、网络抖动后电脑被误暂停、分享时 AI 被误判为本机操作而暂停等问题。\n\n请同时更新电脑端和安卓端。USB 快连需要电脑安装 Android platform-tools（adb）。"
+  "notes": "- Mac：打开新安装的 App 时，只要没有 AI 任务在控制或排队，就会直接更新后台服务，已连接的手机自动重连；有任务时会在手机空闲后自动完成更新（#20）。\n- 安卓：同一台电脑在手机上保存了多条记录时，USB 快连会使用在线的那条，不再显示为「已暂停」。\n\n0.9.0 的 USB 快连、屏幕光效、超级岛和分享流程说明见 [v0.9.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.9.0)。请同时更新电脑端和安卓端。"
 }
