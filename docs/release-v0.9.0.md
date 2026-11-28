@@ -27,6 +27,16 @@ One physical phone (Android 16, HyperOS 3, SDK 36.0) and one Apple Silicon Mac:
 - With the desktop stopped, the home screen showed the "computer without PhoneBridge" hint; it disappeared once the desktop started.
 - Share flows used the repository's PhoneBridge logo as test content: PhoneBridge Files → system share sheet → Xiaohongshu publish screen → Save draft (confirmed). X's share entry opened its composer with pre-filled text; closing offered Save/Delete and both were exercised. Nothing was published.
 
+## Publication (2026-11-29)
+
+- Release [v0.9.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.9.0) at `f246486`. The APK was built locally with the existing preview signer (certificate `8ce72b7e…dbc0`, `apksigner verify` passed, versionCode 4033, ARM64 only, 38,806,928 bytes, SHA-256 `8e7c4727894176e42476d741320f56858517bdc4067b0a121abf4da9be8f21eb`). The six desktop packages came from the pull-request CI run on the same commit; every sidecar checksum and GitHub asset digest matched the downloaded bytes.
+- [Distribute verified release](https://github.com/JevonsCode/phonebridge/actions/runs/46165320960) passed Windows validation and distribution, committed `chore: distribute v0.9.0` and deployed Pages. The live `update.json` reports 0.9.0 / 4033 with the same hash and size; both website languages link all v0.9.0 packages; a fresh public download of the APK and the Apple Silicon DMG matched their published hashes.
+- Mac upgrade: the downloaded DMG passed `codesign --verify --strict` and `--diagnose`, and replaced the installed App (a 0.7.2 development build). With a phone online, the background service kept running the old version ([#20](https://github.com/JevonsCode/phonebridge/issues/20)). After disconnecting the phone on the computer, starting the service replaced it with 0.9.0, which listens on the LAN address and on `127.0.0.1` for USB and reports the attached phone over adb. After the desktop-side disconnect from the old build, the phone marked that computer paused; it needs Resume on the phone.
+
+## Known issue
+
+On Mac, upgrade with no phone online, or disconnect the phone in the desktop App first and then choose Start desktop service ([#20](https://github.com/JevonsCode/phonebridge/issues/20)).
+
 ## Limits
 
 Windows ran only in CI; no physical Windows computer was used. Phone reboot, revoking USB debugging, a second physical computer and long unattended sessions were not tested. Super Island promotion depends on the system honouring Android's promoted notifications; Xiaomi's own focus-notification API requires vendor approval and is not used. During testing another session ran `set-debug-app` on the phone, which force-stopped PhoneBridge and left the accessibility service marked crashed; re-applying the owner's existing setting restored it. APKs keep the development preview signer; Mac packages are ad-hoc signed and not notarized.
