@@ -264,3 +264,100 @@ test('history limits by last event time for overlapping calls', async () => {
   assert.equal(operations[0]?.requestId, first.requestId);
   assert.equal(operations[0]?.status, 'completed');
 });
+
+test('audit filters all retained calls before pagination, with safe parameters and stable append order', async t => {
+  const { path } = await temporary(t);
+  const options = { path, maxBytes: 32 * 1024, backups: 2 };
+  const journal = new FileOperationJournal(options);
+  const time = '2026-01-03T06:00:00.500Z';
+  const earlier = '2026-01-03T06:00:00.400Z';
+  const start = record({ method: 'commit_text', params: { packageName: 'org.example.editor', text: 'private words' },
+    deviceId: 'phone-A', time: earlier });
+  await journal.append(start);
+  const other = record({ method: 'commit_text', params: start.params, time, status: 'failed', outcome: 'not_dispatched',
+    errorCode: 'NO_DEVICE', durationMs: 10, deviceId: 'phone-B' });
+  await journal.append(other);
+  await journal.append({ ...start, time, status: 'completed', outcome: 'device_reported_success', durationMs: 100 });
+  for (let i = 0; i < 205; i++) await journal.append(record({ time: '2026-01-04T00:00:00.000Z' }));
+  const query = { query: 'EXAMPLE.EDITOR', method: 'commit_text' as const, pageSize: 1,
+    from: time, to: '2026-01-03T07:00:00.500+01:00' };
+  assert.ok((await stat(path + '.1')).isFile());
+  const first = await new FileOperationJournal(options).readPage(query);
+  assert.equal(first.total, 2);
+  assert.equal(first.page, 1);
+  assert.equal(first.pageSize, 1);
+  assert.equal(first.totalDurationMs, 110);
+  assert.equal(first.controlDurationMs, null);
+  assert.equal(first.operations[0]?.requestId, start.requestId);
+  assert.equal(first.operations[0]?.startedAt, earlier);
+  assert.deepEqual(first.operations[0]?.auditParams, { packageName: 'org.example.editor', textLength: 13 });
+  assert.doesNotMatch(JSON.stringify(first), /private words|"params"/);
+  const second = await journal.readPage({ ...query, page: 2 });
+  assert.equal(second.operations[0]?.requestId, other.requestId);
+  assert.equal(second.operations[0]?.startedAt, time); // Old pre-dispatch rejections used the start timestamp.
+  assert.equal((await journal.readPage({ ...query, status: 'failed', deviceId: 'phone-A' })).total, 0);
+  assert.equal((await journal.readPage({ ...query, query: 'private words' })).total, 0);
+  assert.equal((await journal.readPage({ query: other.requestId.slice(0, 12) })).operations[0]?.requestId, other.requestId);
+  assert.deepEqual(await journal.readPage({ ...query, page: 3 }), second);
+  assert.equal((await journal.read()).operations.length, 50);
+});
+
+test('audit counts completed control segments only once on their closing events', async () => {
+  const journal = new MemoryOperationJournal();
+  const controlId = randomUUID();
+  const connectionId = randomUUID();
+  const deviceId = 'phone-A';
+  const time = (ms: number) => new Date(Date.UTC(2026, 0, 1) + ms).toISOString();
+  const event = async (ms: number, state: NonNullable<OperationRecord['controlEvent']>, fields: Partial<OperationRecord> = {}) => {
+    const row = record({ controlId, deviceId, connectionId, method: ['active', 'queued'].includes(state) ? 'acquire_control' : 'release_control',
+      recordKind: 'control_event', controlEvent: state, time: time(ms), status: 'completed', outcome: 'device_reported_success', ...fields });
+    await journal.append(row);
+    return row.requestId;
+  };
+  await event(0, 'queued');
+  await event(5, 'active');
+  await event(10, 'active');
+  await event(15, 'released', { deviceId: 'phone-B' });
+  await event(20, 'released', { connectionId: randomUUID() });
+  const paused = await event(25, 'queued');
+  await event(26, 'queued');
+  await event(35, 'active');
+  const ended = await event(45, 'expired');
+  await event(50, 'cancelled');
+  await event(55, 'active', { controlId: randomUUID() });
+  await journal.append(record({ method: 'release_control', controlId, connectionId, deviceId, time: time(47),
+    status: 'completed', outcome: 'device_reported_success', durationMs: 3 }));
+  const all = await journal.readPage();
+  assert.deepEqual(all.operations.filter(row => row.controlDurationMs !== undefined).map(row => [row.requestId, row.controlDurationMs]), [[ended, 10], [paused, 20]]);
+  assert.equal(all.controlDurationMs, 30);
+  assert.equal(all.totalDurationMs, 3);
+  const last = await journal.readPage({ from: time(45), to: time(45) });
+  assert.equal(last.controlDurationMs, 10);
+  assert.equal(last.totalDurationMs, null);
+  assert.equal((await journal.readPage({ deviceId: 'absent' })).controlDurationMs, 0);
+});
+
+test('audit reconstructs retained terminal calls, distinguishes zero from unknown and ignores untrusted parameter values', async () => {
+  const journal = new MemoryOperationJournal();
+  const time = '2026-01-01T00:00:01.000Z';
+  const row = record({ time, method: 'global_action', params: { action: 'PRIVATE_WORDS', text: 'PRIVATE_WORDS' },
+    status: 'completed', outcome: 'device_reported_success', durationMs: 250 });
+  await journal.append(row);
+  const recovered = (await journal.readPage()).operations[0]!;
+  assert.equal(recovered.startedAt, '2026-01-01T00:00:00.750Z');
+  assert.equal(recovered.auditParams, undefined);
+  assert.equal((await journal.readPage({ query: 'PRIVATE_WORDS' })).total, 0);
+  const old = record({ time, status: 'completed', outcome: 'device_reported_success' });
+  await journal.append(old);
+  const unknown = await journal.readPage({ query: old.requestId });
+  assert.equal(unknown.operations[0]?.startedAt, undefined);
+  assert.equal(unknown.totalDurationMs, null);
+  const control = { time, deviceId: 'legacy-id', connectionId: randomUUID(), controlId: randomUUID(),
+    recordKind: 'control_event', status: 'completed', outcome: 'device_reported_success' } as const;
+  await journal.append(record({ ...control, method: 'acquire_control', controlEvent: 'active' }));
+  await journal.append(record({ ...control, method: 'release_control', controlEvent: 'released' }));
+  const zero = await journal.readPage({ query: control.controlId });
+  assert.equal(zero.operations[0]?.controlDurationMs, 0);
+  assert.equal(zero.controlDurationMs, 0);
+  assert.equal(zero.totalDurationMs, null);
+});

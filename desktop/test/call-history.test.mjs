@@ -53,4 +53,32 @@ test('desktop reads persisted calls from the authenticated supervisor without in
   assert.deepEqual(refreshed.operations.map(row => [row.method, row.status, row.deviceId]),
     [['state', 'completed', id], ['commit_text', 'failed', 'test-phone']]);
   assert.equal((await fetch(history, { headers: { Origin: 'https://example.org' } })).status, 403);
+
+  const auditUrl = dashboard.url + '/operation-history';
+  const auditHeaders = { Origin: new URL(dashboard.url).origin, 'X-PhoneBridge-CSRF': dashboard.secret, 'Content-Type': 'application/json' };
+  const audit = body => fetch(auditUrl, { method: 'POST', headers: auditHeaders, body: JSON.stringify(body) });
+  const first = await (await audit({ pageSize: 1 })).json();
+  assert.equal(first.total, 2);
+  assert.equal(first.operations.length, 1);
+  assert.equal(first.operations[0].method, 'state');
+  assert.ok(first.operations[0].requestId && first.operations[0].connectionId && first.operations[0].startedAt);
+  assert.ok(first.totalDurationMs >= 0);
+  assert.equal(first.controlDurationMs, null);
+  const filtered = await (await audit({ query: 'TEST.EXAMPLE', status: 'failed', method: 'commit_text', deviceId: 'test-phone' })).json();
+  assert.equal(filtered.total, 1);
+  assert.equal(filtered.operations[0].outcome, 'not_dispatched');
+  assert.deepEqual(filtered.operations[0].auditParams, { packageName: 'test.example', textLength: 7 });
+  assert.equal(JSON.stringify(filtered).includes(token), false);
+  assert.equal(JSON.stringify(filtered).includes(dashboard.secret), false);
+  assert.doesNotMatch(JSON.stringify(filtered), /PRIVATE|"params"/);
+  for (const body of [{ page: 0 }, { pageSize: 101 }, { query: 'a'.repeat(121) }, { from: 'invalid' }, { from: '2026-01-01T00:00:00+99:99' }, { from: '2026-01-02T00:00:00Z', to: '2026-01-01T00:00:00Z' }, { status: 'ok' }, { method: 'unknown' }, { text: 'private' }, null]) {
+    assert.equal((await audit(body)).status, 400);
+  }
+  assert.equal((await fetch(auditUrl, { method: 'POST', headers: auditHeaders, body: 'unsupported' })).status, 400);
+  assert.equal((await audit({ query: 'a'.repeat(5000) })).status, 413);
+  assert.equal((await fetch(auditUrl, { method: 'POST', headers: { ...auditHeaders, 'Content-Type': 'text/plain' }, body: '{}' })).status, 415);
+  assert.equal((await fetch(auditUrl, { method: 'POST', body: '{}' })).status, 403);
+  assert.equal((await fetch(auditUrl, { method: 'POST', headers: { ...auditHeaders, Origin: 'https://example.org' }, body: '{}' })).status, 403);
+  assert.equal((await fetch(url + '/operation-history', { method: 'POST', body: '{}' })).status, 401);
+  assert.equal((await fetch(url + '/operation-history', { method: 'POST', headers, body: '{"page":0}' })).status, 400);
 });

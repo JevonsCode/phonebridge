@@ -188,7 +188,7 @@ export class DesktopSupervisor {
     const fileRoute = (req.method === 'POST' && endpoint.pathname === '/files') ||
       (['GET', 'DELETE'].includes(req.method ?? '') && /^\/files\/[a-f0-9-]{36}$/.test(endpoint.pathname)) ||
       (req.method === 'POST' && /^\/files\/[a-f0-9-]{36}\/received$/.test(endpoint.pathname));
-    if (!(fileRoute || (req.method === 'GET' && (req.url === '/status' || req.url === '/devices' || endpoint.pathname === '/operations' || endpoint.pathname === '/control-events')) || (req.method === 'POST' && ['/rpc', '/device-management'].includes(req.url ?? '')))) {
+    if (!(fileRoute || (req.method === 'GET' && (req.url === '/status' || req.url === '/devices' || endpoint.pathname === '/operations' || endpoint.pathname === '/control-events')) || (req.method === 'POST' && ['/rpc', '/device-management', '/operation-history'].includes(req.url ?? '')))) {
       req.resume(); this.respond(res, 404, { error: { code: 'NOT_FOUND' } }); return;
     }
     const target = this.hubUrl;

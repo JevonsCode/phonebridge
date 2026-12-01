@@ -4,7 +4,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { BridgeError, parseCommand, validateToken, type Method, type Reply } from './protocol.js';
-import { FileOperationJournal, historyQuerySchema, journalErrorCode, operationParams, type OperationJournal, type OperationRecord } from './operation-journal.js';
+import { FileOperationJournal, auditQuerySchema, historyQuerySchema, journalErrorCode, operationParams, type OperationJournal, type OperationRecord } from './operation-journal.js';
 
 import { PhoneDirectory } from './phone-directory.js';
 import { FileTransferSlot, fileMetadataSchema } from './file-transfer.js';
@@ -155,6 +155,20 @@ export class PhoneHub {
       }
       return;
     }
+    if (req.method === 'POST' && req.url === '/operation-history') {
+      try {
+        if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') throw new BridgeError('CONTENT_TYPE', 'Use application/json.', 415);
+        const value = await this.readJsonBody(req, 4096);
+        const query = auditQuerySchema.safeParse(value);
+        if (!query.success) throw new BridgeError('INVALID_PARAMS', 'Invalid operation history filter.');
+        if (!this.journal.readPage) throw new BridgeError('LOG_UNAVAILABLE', 'Paged operation history is unavailable.', 503);
+        this.respond(res, 200, await this.journal.readPage(query.data));
+      } catch (error) {
+        const e = error instanceof BridgeError ? error : new BridgeError('LOG_UNAVAILABLE', 'Operation history could not be read.', 503);
+        this.respond(res, e.status, this.errorBody(e));
+      }
+      return;
+    }
     if (req.method === 'GET' && endpoint.pathname === '/operations') {
       try {
         const raw: Record<string, unknown> = Object.create(null);
@@ -174,20 +188,24 @@ export class PhoneHub {
     if (req.method !== 'POST' || req.url !== '/rpc') { this.respond(res, 404, { error: { code: 'NOT_FOUND', message: 'Unknown endpoint.' } }); return; }
     try {
       if (!req.headers['content-type']?.startsWith('application/json')) throw new BridgeError('CONTENT_TYPE', 'Use application/json.', 415);
-      let size = 0; const chunks: Buffer[] = [];
-      for await (const chunk of req) {
-        const bytes = Buffer.from(chunk); size += bytes.length;
-        if (size > 32768) throw new BridgeError('TOO_LARGE', 'Request exceeds 32 KiB.', 413);
-        chunks.push(bytes);
-      }
-      let value: unknown;
-      try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new BridgeError('INVALID_JSON', 'Malformed JSON.'); }
+      const value = await this.readJsonBody(req, 32768);
       const command = parseCommand(value);
       this.respond(res, 200, await this.command(command.method, command.params, command));
     } catch (error) {
       const e = error instanceof BridgeError ? error : new BridgeError('INTERNAL', 'Bridge request failed.', 500);
       if (!res.headersSent && !res.destroyed) this.respond(res, e.status, this.errorBody(e));
     }
+  }
+  private async readJsonBody(req: IncomingMessage, limit: number): Promise<unknown> {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      const bytes = Buffer.from(chunk); size += bytes.length;
+      if (size > limit) throw new BridgeError('TOO_LARGE', `Request exceeds ${limit / 1024} KiB.`, 413);
+      chunks.push(bytes);
+    }
+    try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+    catch { throw new BridgeError('INVALID_JSON', 'Malformed JSON.'); }
   }
   private online(device: Device): boolean { return device.ready && device.ws?.readyState === WebSocket.OPEN; }
   private publicEndpoint(): string {
@@ -308,8 +326,9 @@ export class PhoneHub {
     if (previous && previous.state === event.state && previous.position === event.position && previous.ownerName === event.ownerName) return;
     if (device.eventWrites >= 128) throw new Error('Control event write limit');
     ++device.eventWrites;
+    const time = new Date().toISOString();
     const recorded = device.eventTail.then(async () => {
-      await this.journal.append({ version: 1, requestId: randomUUID(), time: new Date().toISOString(), method: ['queued', 'active'].includes(event.state) ? 'acquire_control' : 'release_control', params: {}, status: 'completed', outcome: 'device_reported_success', deviceId: device.id, connectionId: device.connectionId, controlId: event.controlId, recordKind: 'control_event', controlEvent: event.state });
+      await this.journal.append({ version: 1, requestId: randomUUID(), time, method: ['queued', 'active'].includes(event.state) ? 'acquire_control' : 'release_control', params: {}, status: 'completed', outcome: 'device_reported_success', deviceId: device.id, connectionId: device.connectionId, controlId: event.controlId, recordKind: 'control_event', controlEvent: event.state });
     });
     const sequence = ++device.controlEventSequence;
     device.controlEvents.delete(event.controlId); device.controlEvents.set(event.controlId, { event, sequence, recorded });
@@ -400,10 +419,12 @@ export class PhoneHub {
   async command(method: Method, params: Record<string, unknown>, routing: Routing = {}): Promise<Reply> {
     const command = parseCommand({ method, params, ...(routing.deviceId !== undefined ? { deviceId: routing.deviceId } : {}), ...(routing.controlId !== undefined ? { controlId: routing.controlId } : {}), ...(routing.connectionId !== undefined ? { connectionId: routing.connectionId } : {}) });
     const startedAt = Date.now();
-    const base: OperationRecord = { version: 1, requestId: randomUUID(), time: new Date(startedAt).toISOString(), method, params: operationParams(method, command.params), status: 'started', outcome: 'unknown', ...(routing.deviceId ? { deviceId: routing.deviceId } : {}), ...(routing.controlId ? { controlId: routing.controlId } : {}) };
+    const time = new Date(startedAt).toISOString();
+    const base: OperationRecord = { version: 1, requestId: randomUUID(), time, method, params: operationParams(method, command.params), status: 'started', outcome: 'unknown', ...(routing.deviceId ? { deviceId: routing.deviceId } : {}), ...(routing.controlId ? { controlId: routing.controlId } : {}), ...(routing.connectionId ? { connectionId: routing.connectionId } : {}) };
     if (['acquire_control', 'release_control', 'control_status', 'renew_control'].includes(method) && typeof command.params.controlId === 'string') base.controlId = command.params.controlId;
     const notDispatched = async (error: BridgeError): Promise<never> => {
-      try { await this.journal.append({ ...base, status: 'failed', outcome: 'not_dispatched', errorCode: error.code, durationMs: Date.now() - startedAt }); }
+      const finishedAt = Date.now();
+      try { await this.journal.append({ ...base, status: 'failed', outcome: 'not_dispatched', errorCode: error.code, durationMs: Math.max(0, finishedAt - startedAt) }); }
       catch { throw new BridgeError('LOG_UNAVAILABLE', `Command was not dispatched (${error.code}); its rejection could not be recorded.`, 503, error.details); }
       throw error;
     };
@@ -411,6 +432,7 @@ export class PhoneHub {
     try { device = this.selectDevice(routing.deviceId, routing.connectionId); }
     catch (error) { return notDispatched(error as BridgeError); }
     base.deviceId = device.id;
+    base.connectionId = device.connectionId;
     const requiredCapability = method === 'control_status' || (method === 'acquire_control' && command.params.queue === true) ? 'control_queue' : method === 'acquire_control' || method === 'release_control' ? 'control_lease' : method === 'renew_control' ? 'control_renew' : method === 'get_clipboard' || method === 'set_clipboard' ? 'clipboard' : method === 'node_action' ? 'element_actions' : undefined;
     if (requiredCapability && !device.capabilities.includes(requiredCapability)) return notDispatched(new BridgeError('UNSUPPORTED', 'This phone does not support the requested capability.', 409));
     if (routing.controlId && (device.protocol < 2 || !device.capabilities.includes('control_lease'))) return notDispatched(new BridgeError('UNSUPPORTED', 'This phone does not support task control.', 409));
@@ -445,7 +467,8 @@ export class PhoneHub {
     // Device timeout/gesture cancellation can occur after a partial mutation.
     const uncertain = !!failure || ['TIMEOUT', 'GESTURE_CANCELLED', 'WINDOW_CHANGED', 'CONTROL_EXPIRED', 'LOCAL_INPUT_INTERRUPTED'].includes(errorCode ?? '');
     try {
-      await this.journal.append({ ...base, time: new Date().toISOString(), status: uncertain ? 'uncertain' : deviceReportedError ? 'failed' : 'completed', outcome: uncertain ? 'unknown' : deviceReportedError ? 'device_reported_error' : 'device_reported_success', durationMs: Date.now() - startedAt, ...(errorCode !== undefined ? { errorCode: journalErrorCode(errorCode) } : {}) });
+      const finishedAt = Date.now();
+      await this.journal.append({ ...base, time: new Date(finishedAt).toISOString(), status: uncertain ? 'uncertain' : deviceReportedError ? 'failed' : 'completed', outcome: uncertain ? 'unknown' : deviceReportedError ? 'device_reported_error' : 'device_reported_success', durationMs: Math.max(0, finishedAt - startedAt), ...(errorCode !== undefined ? { errorCode: journalErrorCode(errorCode) } : {}) });
     } catch {
       throw new BridgeError('LOG_WRITE_FAILED', 'Command may have executed, but its final journal record could not be saved. Observe the phone; do not automatically retry.', 503, failure?.details ?? reply?.error?.details);
     } finally { releaseDispatch(); }

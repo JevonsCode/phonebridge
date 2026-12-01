@@ -136,6 +136,63 @@ void main() {
       expect(await readInstalledVersion(root: root.path), isNull);
     },
   );
+  test(
+    'operation history uses the session POST and accepts older journal rows',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final query = {'page': 2, 'pageSize': 25, 'query': 'state'};
+      final requests = <Map<String, dynamic>>[];
+      server.listen((request) async {
+        if (request.uri.path.endsWith('/status')) {
+          request.response.write(jsonEncode(statusData()));
+        } else {
+          expect(request.method, 'POST');
+          expect(request.uri.path, '/session/$secret/operation-history');
+          expect(request.headers.value('x-phonebridge-csrf'), secret);
+          expect(
+            request.headers.value('origin'),
+            'http://127.0.0.1:${server.port}',
+          );
+          requests.add(jsonDecode(await utf8.decoder.bind(request).join()));
+          request.response.write(
+            jsonEncode({
+              'operations': [
+                {
+                  'time': '2026-03-01T03:04:05Z',
+                  'method': 'state',
+                  'status': 'started',
+                },
+              ],
+              'page': 2,
+              'pageSize': 25,
+              'total': 26,
+              'totalDurationMs': 0,
+              'controlDurationMs': null,
+            }),
+          );
+        }
+        await request.response.close();
+      });
+      final child = FakeChild();
+      final c = DesktopController(
+        starter: () async {
+          scheduleMicrotask(() => child.ready(server.port));
+          return child;
+        },
+      );
+      addTearDown(c.dispose);
+      await c.start();
+      final data = await c.readOperationHistory(query);
+      expect(requests, [query]);
+      expect(data.page, 2);
+      expect(data.pages, 2);
+      expect(data.totalDurationMs, 0);
+      expect(data.controlDurationMs, isNull);
+      expect(data.rows.single['durationMs'], isNull);
+      await c.shutdown();
+    },
+  );
   test('request deadlines allow time for OS LAN approval', () {
     final api = DashboardApi(
       DashboardSession('http://127.0.0.1:8123/session/$secret'),

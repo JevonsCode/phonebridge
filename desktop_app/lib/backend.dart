@@ -131,6 +131,7 @@ class DashboardApi {
         ![
           'status',
           'operations',
+          'operation-history',
           'start',
           'network',
           'allow-lan',
@@ -356,6 +357,46 @@ class UsbPhone {
       const {'unknown', 'pairing_requested', 'waiting'}.contains(state);
 }
 
+class OperationHistoryPage {
+  OperationHistoryPage(Map<String, dynamic> response) {
+    final entries = response['operations'];
+    if (entries is! List ||
+        entries.any(
+          (row) =>
+              row is! Map<String, dynamic> ||
+              row['method'] is! String ||
+              row['status'] is! String ||
+              row['time'] is! String ||
+              DateTime.tryParse(row['time']) == null ||
+              (row['deviceId'] != null && row['deviceId'] is! String) ||
+              (row['durationMs'] != null &&
+                  (row['durationMs'] is! int || row['durationMs'] < 0)),
+        )) {
+      throw const BackendFailure('response');
+    }
+    int number(String key, {int min = 0}) {
+      final value = response[key];
+      if (value is! int || value < min) throw const BackendFailure('response');
+      return value;
+    }
+
+    rows = entries.cast<Map<String, dynamic>>();
+    page = number('page', min: 1);
+    pageSize = number('pageSize', min: 1);
+    total = number('total');
+    totalDurationMs = response['totalDurationMs'] == null
+        ? null
+        : number('totalDurationMs');
+    controlDurationMs = response['controlDurationMs'] == null
+        ? null
+        : number('controlDurationMs');
+  }
+  late final List<Map<String, dynamic>> rows;
+  late final int page, pageSize, total;
+  late final int? totalDurationMs, controlDurationMs;
+  int get pages => total == 0 ? 1 : (total + pageSize - 1) ~/ pageSize;
+}
+
 class DesktopController extends ChangeNotifier {
   DesktopController({
     ProcessStarter? starter,
@@ -498,23 +539,14 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  Future<List<Map<String, dynamic>>> readOperations() async {
+  Future<OperationHistoryPage> readOperationHistory(
+    Map<String, dynamic> query,
+  ) async {
     final api = _api;
     if (api == null) throw const BackendFailure('unavailable');
-    final response = await api.request('operations');
-    final rows = response['operations'];
-    if (rows is! List ||
-        rows.any(
-          (row) =>
-              row is! Map<String, dynamic> ||
-              row['method'] is! String ||
-              row['status'] is! String ||
-              row['time'] is! String ||
-              DateTime.tryParse(row['time']) == null,
-        )) {
-      throw const BackendFailure('response');
-    }
-    return rows.cast<Map<String, dynamic>>();
+    final result = await api.request('operation-history', body: query);
+    if (_disposed || api != _api) throw const BackendFailure('unavailable');
+    return OperationHistoryPage(result);
   }
 
   Future<void> mutate(

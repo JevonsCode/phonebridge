@@ -126,6 +126,33 @@ export async function createDashboard({ config, token, status, startService, cha
         const devices = Array.isArray(current.devices) ? current.devices.map(({ id, name, modelName, paused, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, waitingCount, transfer }) => ({ id, name, modelName, paused, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, ...(Number.isInteger(waitingCount) && waitingCount >= 0 && waitingCount <= 64 ? { waitingCount } : {}), ...(transfer ? { transfer: { name: transfer.name, state: transfer.state, size: transfer.size, mimeType: transfer.mimeType } } : {}) })) : [];
         send(200, { connected: current.connected, devices, usb: await usbStatus(config, token), transfer: current.transfer, unavailable: !!current.unavailable, address: config.hostAddress, port: config.port, networks: networks().map(a => ({ name: a.name, address: a.address })), qr: await qr(), mcpConfiguration:mcpConfiguration?.(), name: process.env.COMPUTERNAME ?? hostname(), error: startupError?.() }); return;
       }
+      if (req.method === 'POST' && req.url === `${base}/operation-history`) {
+        if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') {
+          req.resume(); send(415, { error: 'Use application/json.' }); return;
+        }
+        let size = 0;
+        const chunks = [];
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 4096) { send(413, { error: 'Request too large.' }); return; }
+          chunks.push(chunk);
+        }
+        const { auditQuerySchema, auditPageSchema } = await import('../bridge/dist/operation-journal.js');
+        let value;
+        try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+        catch { send(400, { error: 'Malformed JSON.' }); return; }
+        const query = auditQuerySchema.safeParse(value);
+        if (!query.success) { send(400, { error: 'Invalid operation history filter.' }); return; }
+        requireLocalAddress(config.hostAddress);
+        const response = await fetch(`http://${config.hostAddress}:${config.port}/operation-history`, {
+          method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(query.data), redirect: 'error', signal: AbortSignal.timeout(8000)
+        }).catch(() => undefined);
+        if (!response?.ok) { send(503, { error: 'Operation history is unavailable.' }); return; }
+        const page = auditPageSchema.safeParse(await response.json().catch(() => undefined));
+        if (!page.success) { send(502, { error: 'Invalid operation history response.' }); return; }
+        send(200, page.data); return;
+      }
       if (req.method === 'GET' && req.url === `${base}/operations`) {
         requireLocalAddress(config.hostAddress);
         const response = await fetch(`http://${config.hostAddress}:${config.port}/operations?limit=50`, {

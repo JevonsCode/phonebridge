@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'backend.dart';
+import 'call_history.dart';
 import 'design.dart';
 import 'desktop_activity.dart';
 import 'tray.dart';
@@ -63,6 +64,13 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
   }
 
   int page = 0;
+  bool openedHistory = false;
+
+  void selectPage(int value) => setState(() {
+    page = value;
+    if (page == 2) openedHistory = true;
+  });
+
   bool choosingFile = false;
   bool get pairingAvailable =>
       c.status?.unavailable == false &&
@@ -358,7 +366,14 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
           final titles = [
             t('连接', 'Connection'),
             t('接入 AI', 'Connect AI'),
+            t('调用记录', 'Call history'),
             t('设置', 'Settings'),
+          ];
+          const icons = [
+            Icons.devices_rounded,
+            Icons.auto_awesome_outlined,
+            Icons.history_rounded,
+            Icons.settings_outlined,
           ];
           return Scaffold(
             body: SafeArea(
@@ -374,7 +389,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                           children: [
                             _brand(),
                             const SizedBox(height: 42),
-                            for (var i = 0; i < 3; i++)
+                            for (var i = 0; i < titles.length; i++)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: Material(
@@ -385,11 +400,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                                   clipBehavior: Clip.antiAlias,
                                   child: ListTile(
                                     leading: Icon(
-                                      [
-                                        Icons.devices_rounded,
-                                        Icons.auto_awesome_outlined,
-                                        Icons.settings_outlined,
-                                      ][i],
+                                      icons[i],
                                       color: page == i ? blue : muted,
                                     ),
                                     title: Text(
@@ -400,7 +411,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                                       ),
                                     ),
                                     selected: page == i,
-                                    onTap: () => setState(() => page = i),
+                                    onTap: () => selectPage(i),
                                   ),
                                 ),
                               ),
@@ -426,78 +437,97 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                       ),
                     ),
                   Expanded(
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(
-                        wide ? 28 : 20,
-                        wide ? 40 : 24,
-                        wide ? 40 : 20,
-                        32,
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 980),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (!wide) ...[
-                                _brand(),
-                                const SizedBox(height: 28),
-                              ],
-                              Wrap(
-                                alignment: WrapAlignment.spaceBetween,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 20,
-                                runSpacing: 12,
-                                children: [
-                                  Text(
-                                    titles[page],
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.headlineMedium,
-                                  ),
-                                  if (page == 0)
-                                    OutlinedButton.icon(
-                                      key: const Key('show-pairing-qr'),
-                                      onPressed: pairingAvailable
-                                          ? () => showPairingQr(context)
-                                          : null,
-                                      icon: const Icon(
-                                        Icons.qr_code_rounded,
-                                        size: 18,
-                                      ),
-                                      label: Text(
-                                        t('显示配对码', 'Show pairing QR'),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              if (page == 0)
-                                _androidDownload()
-                              else
-                                Text(
-                                  page == 1
-                                      ? t(
-                                          '把手机能力带到你熟悉的 AI 工具中。',
-                                          'Bring your phone to the AI tools you already use.',
-                                        )
-                                      : t(
-                                          '按照你的习惯，设置 PhoneBridge。',
-                                          'Make PhoneBridge feel at home.',
-                                        ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (page != 2)
+                          SingleChildScrollView(
+                            padding: EdgeInsets.fromLTRB(
+                              wide ? 28 : 20,
+                              wide ? 40 : 24,
+                              wide ? 40 : 20,
+                              32,
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 980,
                                 ),
-                              const SizedBox(height: 28),
-                              if (c.failure != null) ...[
-                                _failure(context),
-                                const SizedBox(height: 16),
-                              ],
-                              if (page == 0) ..._connection(context),
-                              if (page == 1) ..._ai(context),
-                              if (page == 2) ..._settings(context),
-                            ],
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (!wide) ...[
+                                      _brand(),
+                                      const SizedBox(height: 28),
+                                    ],
+                                    Wrap(
+                                      alignment: WrapAlignment.spaceBetween,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 20,
+                                      runSpacing: 12,
+                                      children: [
+                                        Text(
+                                          titles[page],
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.headlineMedium,
+                                        ),
+                                        if (page == 0)
+                                          OutlinedButton.icon(
+                                            key: const Key('show-pairing-qr'),
+                                            onPressed: pairingAvailable
+                                                ? () => showPairingQr(context)
+                                                : null,
+                                            icon: const Icon(
+                                              Icons.qr_code_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              t('显示配对码', 'Show pairing QR'),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    if (page == 0)
+                                      _androidDownload()
+                                    else
+                                      Text(
+                                        page == 1
+                                            ? t(
+                                                '把手机能力带到你熟悉的 AI 工具中。',
+                                                'Bring your phone to the AI tools you already use.',
+                                              )
+                                            : t(
+                                                '按照你的习惯，设置 PhoneBridge。',
+                                                'Make PhoneBridge feel at home.',
+                                              ),
+                                      ),
+                                    const SizedBox(height: 28),
+                                    if (c.failure != null) ...[
+                                      _failure(context),
+                                      const SizedBox(height: 16),
+                                    ],
+                                    if (page == 0) ..._connection(context),
+                                    if (page == 1) ..._ai(context),
+                                    if (page == 3) ..._settings(context),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        if (openedHistory)
+                          Offstage(
+                            offstage: page != 2,
+                            child: CallHistory(
+                              controller: c,
+                              t: t,
+                              active: page == 2,
+                              wide: wide,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ],
@@ -507,19 +537,12 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                 ? null
                 : NavigationBar(
                     selectedIndex: page,
-                    onDestinationSelected: (value) =>
-                        setState(() => page = value),
+                    onDestinationSelected: selectPage,
                     destinations: [
-                      for (var i = 0; i < 3; i++)
+                      for (var i = 0; i < titles.length; i++)
                         NavigationDestination(
-                          icon: Icon(
-                            [
-                              Icons.devices_rounded,
-                              Icons.auto_awesome_outlined,
-                              Icons.settings_outlined,
-                            ][i],
-                          ),
-                          label: titles[i],
+                          icon: Icon(icons[i]),
+                          label: i == 2 ? t('调用记录', 'History') : titles[i],
                         ),
                     ],
                   ),
@@ -1127,7 +1150,10 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
       'Allow USB debugging in the phone dialog and tick "Always allow"',
     ),
     'offline' => t('USB 连接未就绪，请重新插拔数据线', 'USB not ready. Reconnect the cable'),
-    'app_missing' => t('手机未安装 PhoneBridge', 'PhoneBridge is not installed on the phone'),
+    'app_missing' => t(
+      '手机未安装 PhoneBridge',
+      'PhoneBridge is not installed on the phone',
+    ),
     'app_outdated' => t(
       '请把手机 PhoneBridge 升级到 0.9.0 或更高版本',
       'Update PhoneBridge on the phone to 0.9.0 or later',
@@ -1142,14 +1168,20 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
       '请在手机上开启 PhoneBridge 无障碍服务',
       'Turn on the PhoneBridge accessibility service on the phone',
     ),
-    'locked' => t('请解锁手机，解锁后自动连接', 'Unlock the phone; it connects automatically'),
+    'locked' => t(
+      '请解锁手机，解锁后自动连接',
+      'Unlock the phone; it connects automatically',
+    ),
     'connecting' || 'waiting' => t('正在通过 USB 连接…', 'Connecting over USB…'),
     'connected_usb' => t('已通过 USB 连接', 'Connected over USB'),
     'connected_wireless' => t(
       '已通过无线网络连接，下次重连时改走 USB',
       'Connected wirelessly; USB is used on the next reconnect',
     ),
-    'tunnel_failed' => t('无法建立 USB 隧道，请重新插拔', 'Could not open the USB tunnel. Reconnect the cable'),
+    'tunnel_failed' => t(
+      '无法建立 USB 隧道，请重新插拔',
+      'Could not open the USB tunnel. Reconnect the cable',
+    ),
     _ => t('暂时无法读取手机状态', 'Phone status unavailable'),
   };
 
@@ -1225,7 +1257,8 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                       key: Key('usb-pair-${phone.serial}'),
                       onPressed: c.mutating || !c.ready
                           ? null
-                          : () => c.mutate('usb-pair', {'serial': phone.serial}),
+                          : () =>
+                                c.mutate('usb-pair', {'serial': phone.serial}),
                       child: Text(t('在手机上确认', 'Confirm on phone')),
                     ),
                 ],
@@ -1497,8 +1530,6 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
           ],
         ),
       ),
-      const SizedBox(height: 20),
-      card(CallHistory(controller: c, t: t)),
     ];
   }
 }

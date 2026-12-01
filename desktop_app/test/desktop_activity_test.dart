@@ -5,11 +5,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:phonebridge_desktop/app.dart';
-import 'package:phonebridge_desktop/backend.dart';
 import 'package:phonebridge_desktop/desktop_activity.dart';
 import 'package:phonebridge_desktop/desktop_update.dart';
-import 'backend_test.dart' show statusData;
 
 const sample = [1, 2, 3];
 Map<String, dynamic> asset(String version, String suffix) {
@@ -34,27 +31,6 @@ const suffix = 'macos-arm64.dmg';
 final fixture = newestInstaller([
   release('1.10.0', [asset('1.10.0', suffix)]),
 ], suffix)!;
-
-class HistoryController extends DesktopController {
-  HistoryController() : super(installedVersion: '1.0.0');
-  int reads = 0;
-  @override
-  Future<List<Map<String, dynamic>>> readOperations() async {
-    reads++;
-    if (reads == 1) throw const BackendFailure('unavailable');
-    if (reads == 2) return [];
-    return [
-      {
-        'time': '2026-01-01T12:00:00Z',
-        'method': 'tap',
-        'status': 'failed',
-        'durationMs': 42,
-        'errorCode': 'READ_ONLY',
-        'deviceId': 'phone-a',
-      },
-    ];
-  }
-}
 
 void main() {
   test('desktop releases have their own tag and asset URL', () {
@@ -179,48 +155,6 @@ void main() {
       await tester.tap(find.text('Download and install 1.10.0'));
       await tester.pumpAndSettle();
       expect(controller.phase, UpdatePhase.opened);
-    },
-  );
-
-  testWidgets(
-    'settings opens history on demand, recovers from failure, and identifies the phone',
-    (tester) async {
-      final c = HistoryController()
-        ..status = DesktopStatus({
-          ...statusData(),
-          'devices': [
-            {
-              'id': 'phone-a',
-              'name': 'Test phone',
-              'connected': false,
-              'busy': false,
-              'readOnly': true,
-            },
-          ],
-        });
-      addTearDown(c.dispose);
-      await tester.pumpWidget(
-        PhoneBridgeApp(controller: c, initialChinese: true),
-      );
-      await tester.tap(find.text('设置').first);
-      await tester.pumpAndSettle();
-      expect(find.text('检查更新'), findsOneWidget);
-      expect(c.reads, 0);
-      await tester.ensureVisible(find.text('调用记录'));
-      await tester.tap(find.text('调用记录'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('无法读取调用记录'), findsOneWidget);
-      await tester.ensureVisible(find.text('刷新'));
-      await tester.tap(find.text('刷新'));
-      await tester.pumpAndSettle();
-      expect(find.text('暂无调用记录'), findsOneWidget);
-      await tester.tap(find.text('刷新'));
-      await tester.pumpAndSettle();
-      expect(find.text('点击 · 失败'), findsOneWidget);
-      expect(
-        find.textContaining('Test phone · 42 ms · READ_ONLY'),
-        findsOneWidget,
-      );
     },
   );
 }
