@@ -253,3 +253,14 @@ test('empty and arbitrary device error codes persist as failed errors rather tha
   assert.equal(disk.includes('PRIVATE_ERROR'), false);
   assert.equal(disk.includes('private screen text'), false);
 });
+
+test('history limits by last event time for overlapping calls', async () => {
+  const journal = new MemoryOperationJournal();
+  const first = record({ time: '2026-01-01T12:00:00.000Z' });
+  await journal.append(first);
+  await journal.append(record({ time: '2026-01-01T12:00:01.000Z' }));
+  await journal.append({ ...first, time: '2026-01-01T12:00:02.000Z', status: 'completed' });
+  const { operations } = await journal.read({ limit: 1 });
+  assert.equal(operations[0]?.requestId, first.requestId);
+  assert.equal(operations[0]?.status, 'completed');
+});

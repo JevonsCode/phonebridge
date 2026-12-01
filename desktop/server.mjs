@@ -126,6 +126,17 @@ export async function createDashboard({ config, token, status, startService, cha
         const devices = Array.isArray(current.devices) ? current.devices.map(({ id, name, modelName, paused, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, waitingCount, transfer }) => ({ id, name, modelName, paused, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, ...(Number.isInteger(waitingCount) && waitingCount >= 0 && waitingCount <= 64 ? { waitingCount } : {}), ...(transfer ? { transfer: { name: transfer.name, state: transfer.state, size: transfer.size, mimeType: transfer.mimeType } } : {}) })) : [];
         send(200, { connected: current.connected, devices, usb: await usbStatus(config, token), transfer: current.transfer, unavailable: !!current.unavailable, address: config.hostAddress, port: config.port, networks: networks().map(a => ({ name: a.name, address: a.address })), qr: await qr(), mcpConfiguration:mcpConfiguration?.(), name: process.env.COMPUTERNAME ?? hostname(), error: startupError?.() }); return;
       }
+      if (req.method === 'GET' && req.url === `${base}/operations`) {
+        requireLocalAddress(config.hostAddress);
+        const response = await fetch(`http://${config.hostAddress}:${config.port}/operations?limit=50`, {
+          headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(8000)
+        });
+        if (!response.ok) throw new Error('Operation history is unavailable.');
+        const { operations } = await response.json();
+        send(200, { operations: operations.map(({ time, method, status, deviceId, durationMs, errorCode, controlEvent }) =>
+          ({ time, method, status, deviceId, durationMs, errorCode, controlEvent })) });
+        return;
+      }
       if (req.method === 'POST' && req.url === `${base}/usb-pair`) {
         let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 512) throw new Error('Request too large'); }
         const { serial } = JSON.parse(body);

@@ -130,6 +130,7 @@ class DashboardApi {
     if (_closed ||
         ![
           'status',
+          'operations',
           'start',
           'network',
           'allow-lan',
@@ -495,6 +496,25 @@ class DesktopController extends ChangeNotifier {
       _polling = false;
       changed();
     }
+  }
+
+  Future<List<Map<String, dynamic>>> readOperations() async {
+    final api = _api;
+    if (api == null) throw const BackendFailure('unavailable');
+    final response = await api.request('operations');
+    final rows = response['operations'];
+    if (rows is! List ||
+        rows.any(
+          (row) =>
+              row is! Map<String, dynamic> ||
+              row['method'] is! String ||
+              row['status'] is! String ||
+              row['time'] is! String ||
+              DateTime.tryParse(row['time']) == null,
+        )) {
+      throw const BackendFailure('response');
+    }
+    return rows.cast<Map<String, dynamic>>();
   }
 
   Future<void> mutate(

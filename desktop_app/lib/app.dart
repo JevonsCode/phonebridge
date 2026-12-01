@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'backend.dart';
 import 'design.dart';
+import 'desktop_activity.dart';
 import 'tray.dart';
 
 bool isStableMcpConfiguration(Map<String, dynamic>? config) {
@@ -54,6 +55,13 @@ class PhoneBridgeApp extends StatefulWidget {
 class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
   late bool zh = widget.initialChinese;
   late bool trayIcon = widget.initialTrayIcon;
+  final updater = UpdateController();
+  @override
+  void dispose() {
+    updater.dispose();
+    super.dispose();
+  }
+
   int page = 0;
   bool choosingFile = false;
   bool get pairingAvailable =>
@@ -1480,9 +1488,17 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                     ),
               style: const TextStyle(fontSize: 12, color: muted),
             ),
+            const SizedBox(height: 12),
+            DesktopUpdateButton(
+              controller: updater,
+              version: c.installedVersion,
+              t: t,
+            ),
           ],
         ),
       ),
+      const SizedBox(height: 20),
+      card(CallHistory(controller: c, t: t)),
     ];
   }
 }

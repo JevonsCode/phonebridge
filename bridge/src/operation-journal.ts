@@ -58,7 +58,10 @@ function select(records: OperationRecord[], query: HistoryQuery = {}): Operation
   const parsed = historyQuerySchema.parse(query);
   const latest = new Map<string, OperationRecord>();
   for (const record of records) latest.set(record.requestId, record);
-  const operations = [...latest.values()].reverse().filter(r => (!parsed.method || r.method === parsed.method) && (!parsed.status || r.status === parsed.status) && (!parsed.deviceId || r.deviceId === parsed.deviceId)).slice(0, parsed.limit);
+  const operations = [...latest.values()].reverse()
+    .filter(r => (!parsed.method || r.method === parsed.method) && (!parsed.status || r.status === parsed.status) && (!parsed.deviceId || r.deviceId === parsed.deviceId))
+    .sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
+    .slice(0, parsed.limit);
   return { operations, warning };
 }
 
