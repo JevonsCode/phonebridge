@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a self-contained preview. macOS ships Bash 3.2; avoid newer shell features.
+# Build a self-contained desktop package. macOS ships Bash 3.2; avoid newer shell features.
 set -euo pipefail
 umask 022
 
@@ -105,11 +105,11 @@ NODE
 
 ln -s /Applications "$work/image/Applications"
 cat > "$work/image/READ-ME.txt" <<'TXT'
-PhoneBridge preview for macOS 13 or later
+PhoneBridge for macOS 13 or later
 
 Copy PhoneBridge.app to Applications (or your user's Applications folder) before opening.
-This preview uses an ad-hoc signature and is not Developer ID signed or notarized.
-Use Apple's normal approval flow if macOS asks you to approve the preview.
+This package uses an ad-hoc signature and is not Developer ID signed or notarized.
+Use Apple's normal approval flow if macOS asks you to approve PhoneBridge.
 No quarantine attribute or Gatekeeper setting is changed by this package.
 Scan the QR code with the PhoneBridge Android app on the same private network.
 Closing the window leaves your owned login service running.
