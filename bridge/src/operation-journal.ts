@@ -2,7 +2,6 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
-import { userInfo } from 'node:os';
 import { z } from 'zod';
 import { credentialPath } from './credentials.js';
 import { schemas, type Method } from './protocol.js';
@@ -212,10 +211,17 @@ export class FileOperationJournal implements OperationJournal {
     if (!info.isDirectory() || info.isSymbolicLink() || (process.platform !== 'win32' && ((info.mode & 0o077) !== 0 || info.uid !== process.getuid?.()))) throw new Error('Journal needs a private user-owned directory.');
     return true;
   }
-  private secureWindows(path: string): void {
+  private secureWindows(path: string, newFile = false): void {
     if (process.platform !== 'win32') return;
-    const account = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${userInfo().username}` : userInfo().username;
-    execFileSync('icacls.exe', [path, '/inheritance:r', '/grant:r', `${account}:(F)`, '*S-1-5-18:(F)', '*S-1-5-32-544:(F)'], { windowsHide: true, timeout: 10000, stdio: 'pipe' });
+    const options = { windowsHide: true, timeout: 10000, stdio: 'pipe' as const };
+    const sid = execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+      '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'], { ...options, encoding: 'utf8' }).trim();
+    if (!/^S-1-(?:[0-9]+-)*[0-9]+$/.test(sid)) throw new Error('Could not identify the Windows journal user.');
+    const user = `*${sid}`;
+    execFileSync('icacls.exe', [path, '/inheritance:r', '/grant:r', `${user}:F`, '*S-1-5-18:F', '*S-1-5-32-544:F', '/L'], options);
+    // Elevated tokens can default newly created objects to a group owner. Pin the
+    // real account only after exclusive creation; existing files retain their ownership checks.
+    if (newFile) execFileSync('icacls.exe', [path, '/setowner', user, '/L'], options);
   }
   private checkWindows(path: string, identity: string): void {
     if (process.platform !== 'win32' || this.windowsChecked.get(path) === identity) return;
@@ -254,7 +260,7 @@ export class FileOperationJournal implements OperationJournal {
       // serialized writer uses explicit end offsets on a read/write handle.
       const handle = await open(this.path, constants.O_RDWR | (info ? (constants.O_NOFOLLOW ?? 0) : constants.O_CREAT | constants.O_EXCL), 0o600);
       try {
-        if (!info) this.secureWindows(this.path);
+        if (!info) this.secureWindows(this.path, true);
         const actual = await handle.stat(); const onDisk = await this.info(this.path);
         if (!onDisk || actual.ino !== onDisk.ino || actual.dev !== onDisk.dev) throw new Error('Journal file changed during open.');
         let appendAt = actual.size;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -7,8 +8,31 @@ import WebSocket from '../../bridge/node_modules/ws/wrapper.mjs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { FileOperationJournal } from '../../bridge/dist/operation-journal.js';
 import { DesktopSupervisor } from '../../bridge/dist/supervisor.js';
 import { createDashboard } from '../server.mjs';
+
+test('new Windows journals belong to the actual user and reopen with a private ACL', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'phonebridge-history-owner-')));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'operations.jsonl');
+  const row = { version: 1, requestId: randomUUID(), time: new Date().toISOString(), method: 'state',
+    params: {}, status: 'started', outcome: 'unknown' };
+  // Calling the journal directly retains the native error if file creation, ACL setup or writing fails.
+  await new FileOperationJournal({ path }).append(row);
+  const probe = `
+    $ErrorActionPreference = 'Stop'
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [IO.File]::GetAccessControl([Console]::In.ReadToEnd())
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $user) { throw 'New journal belongs to a different owner.' }
+    if (-not $acl.AreAccessRulesProtected) { throw 'New journal inherits permissions.' }
+  `;
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], { input: path, windowsHide: true, timeout: 10000 });
+  const reopened = new FileOperationJournal({ path });
+  assert.equal((await reopened.readPage()).operations[0].requestId, row.requestId);
+  await reopened.append({ ...row, status: 'completed', outcome: 'device_reported_success', durationMs: 1 });
+  assert.equal((await new FileOperationJournal({ path }).read()).operations[0].status, 'completed');
+});
 
 test('desktop reads persisted calls from the authenticated supervisor without input or session details', async t => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'phonebridge-history-')));
@@ -25,8 +49,11 @@ test('desktop reads persisted calls from the authenticated supervisor without in
   const result = await fetch(url + '/rpc', { method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ method: 'commit_text', params: { packageName: 'test.example', text: 'PRIVATE' }, deviceId: 'test-phone' }) });
-  assert.equal(result.ok, false);
-  const { operations } = await (await fetch(history)).json();
+  const rejected = await result.json();
+  assert.equal(rejected.error?.code, 'NO_DEVICE', 'Offline RPC should persist its rejection before returning NO_DEVICE');
+  const historyResponse = await fetch(history);
+  const { operations, error } = await historyResponse.json();
+  assert.equal(historyResponse.status, 200, error);
   assert.equal(operations.length, 1);
   assert.deepEqual(Object.keys(operations[0]).sort(), ['deviceId', 'durationMs', 'errorCode', 'method', 'status', 'time']);
   assert.equal(operations[0].method, 'commit_text');
