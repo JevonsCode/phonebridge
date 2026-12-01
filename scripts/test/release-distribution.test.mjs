@@ -214,6 +214,18 @@ test('both languages update only Mac packages actually uploaded to the new relea
   }
 });
 
+test('redistributing a legacy release preserves independent desktop downloads and version labels', async t => {
+  const contents = publicFixture();
+  const page = 'website/dist/index.html';
+  const link = 'https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.9.2/phonebridge-0.9.2-macos-arm64.dmg';
+  const label = '<!-- macos-arm64.dmg-version -->0.9.2<!-- /macos-arm64.dmg-version -->';
+  contents[page] += link + ' ' + label;
+  const f = await fixture(t, contents);
+  await distribute({ ...f, ...addDesktopAssets(input('0.6.0', 2011), ['macos-arm64.dmg']) });
+  const updated = await readFile(path.join(f.root, page), 'utf8');
+  assert.ok(updated.includes(link + ' ' + label));
+});
+
 test('invalid optional desktop metadata prevents Android manifest publication and kit generation', async t => {
   const f = await fixture(t), i = addDesktopAssets(input()); i.release.assets[1].digest = null;
   await assert.rejects(distribute({ ...f, ...i }), /Windows asset must include/);

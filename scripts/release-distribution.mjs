@@ -140,6 +140,7 @@ export function createPublicUpdates(current, files, verified, notes, desktopAsse
       requireThat(packageName, 'Unexpected desktop package kind');
       const suffix = packageName.replaceAll('.', '\\.');
       const links = new RegExp(`https://github\\.com/JevonsCode/phonebridge/releases/download/v[0-9]+\\.[0-9]+\\.[0-9]+/phonebridge-[0-9]+\\.[0-9]+\\.[0-9]+-${suffix}`, 'g');
+      if (!links.test(updated)) continue; // Standalone desktop releases own their download links and labels.
       updated = updated.replace(links, desktop.url);
       const versionLabel = new RegExp(`(<!-- ${suffix}-version -->)[0-9.]+(<!-- /${suffix}-version -->)`, 'g');
       updated = updated.replace(versionLabel, `$1${verified.version}$2`);

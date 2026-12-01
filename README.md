@@ -2,9 +2,11 @@
 
 让现有 AI 助手通过你授权的安卓应用，看界面、点击、滑动和输入。
 
-[官方网站](https://xn--8ovp9s.xn--m8txu.com/phonebridge/) · [English website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/v0.9.1/phonebridge-0.9.1-windows-setup.exe) · [下载 Mac 客户端](https://xn--8ovp9s.xn--m8txu.com/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.9.1/phonebridge-0.9.1-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
+[官方网站](https://xn--8ovp9s.xn--m8txu.com/phonebridge/) · [English website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.9.2/phonebridge-0.9.2-windows-setup.exe) · [下载 Mac 客户端](https://xn--8ovp9s.xn--m8txu.com/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.9.1/phonebridge-0.9.1-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
 
-这是一个早期开发者预览版。它提供手机执行工具，不内置大模型，也不承诺“完全控制手机”。无障碍权限需要机主在系统设置中亲自开启。微信功能基于可见界面，不读取私有聊天数据库。真机兼容性与验证范围见 [验证记录](docs/verification.md)。
+[桌面版 0.9.2](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.9.2) 支持在「设置」里检查更新、查看最近 50 次手机调用的结果和耗时。Mac 和 Windows 共用桌面版本号，安卓端独立更新。
+
+PhoneBridge 提供手机执行工具，不内置大模型，也不承诺“完全控制手机”。无障碍权限需要机主在系统设置中亲自开启。微信功能基于可见界面，不读取私有聊天数据库。真机兼容性与验证范围见 [验证记录](docs/verification.md)。
 
 ```text
 支持 MCP 的 AI 客户端
@@ -85,7 +87,7 @@ Windows 10/11 和 macOS 13+ 用户可以直接下载安装包，不需要装 Nod
 
 Windows 客户端内置运行环境，登录后自动启动；也提供可选 ZIP 便携包。可以直接把这句话发给 AI：**按照 https://github.com/JevonsCode/phonebridge/blob/main/docs/agent-install.md 安装 PhoneBridge，连接我的安卓手机并配置 MCP。**
 
-PhoneBridge 提供与手机端统一样式的 Windows / macOS Flutter 客户端预览，打开后直接显示连接状态、配对码与「复制 MCP 配置」。Mac 提供 Apple Silicon 和 Intel 安装包，内置运行环境，复制到 Applications 即可打开；首次配对后登录自动启动，关闭窗口后服务继续运行。Mac 需要 macOS 13+，安装包及校验文件可从 [GitHub Releases](https://github.com/JevonsCode/phonebridge/releases) 获取，选择方式和真机检查步骤见 [Mac 使用与测试说明](docs/macos-testing.md)。Mac 预览包使用 ad-hoc 签名，尚未做 Apple Developer ID 公证。
+PhoneBridge 提供与手机端统一样式的 Windows / macOS Flutter 客户端，打开后直接显示连接状态、配对码与「复制 MCP 配置」。Mac 提供 Apple Silicon 和 Intel 安装包，内置运行环境，复制到 Applications 即可打开；首次配对后登录自动启动，关闭窗口后服务继续运行。Mac 需要 macOS 13+，安装包及校验文件可从 [GitHub Releases](https://github.com/JevonsCode/phonebridge/releases) 获取，选择方式和真机检查步骤见 [Mac 使用与测试说明](docs/macos-testing.md)。Mac 安装包使用 ad-hoc 签名，尚未做 Apple Developer ID 公证。
 
 预览 APK 使用 **debug 签名**。部分安卓系统安装外部 APK 后需要在应用信息页允许「受限设置」，再开启无障碍服务。
 
@@ -233,7 +235,7 @@ PhoneBridge 没有账号系统、遥测、内置云端或聊天历史收集；�
 
 ## English overview
 
-PhoneBridge is an owner-controlled Android accessibility bridge for existing MCP AI clients. The Flutter app manages consent and connection; Kotlin executes bounded accessibility operations; a local Node hub connects an authenticated phone to an MCP stdio adapter. Android 11+ and Node 22+ are required. Start read-only, explicitly enable actions on the phone, and stop the session at any time. No model API keys, cloud relay, telemetry, root or private chat-database access are built in. This is a developer preview with debug-signed APKs; see the verification matrix before relying on device compatibility.
+PhoneBridge is an owner-controlled Android accessibility bridge for existing MCP AI clients. The Flutter app manages consent and connection; Kotlin executes bounded accessibility operations; a local Node hub connects an authenticated phone to an MCP stdio adapter. Android 11+ and Node 22+ are required. Start read-only, explicitly enable actions on the phone, and stop the session at any time. No model API keys, cloud relay, telemetry, root or private chat-database access are built in. The Android preview uses debug-signed APKs; see the verification matrix before relying on device compatibility.
 
 ## Official references
 
