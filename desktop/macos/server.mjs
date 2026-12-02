@@ -5,12 +5,12 @@ import { spawn, spawnSync } from 'node:child_process';
 import { writeFile, lstat, readFile } from 'node:fs/promises';
 import { createDashboard, createMcpConfiguration, authenticatedStatus, nativeReady } from '../server.mjs';
 import { serializeNetworkChange, recoveryAddress, selectedAddress } from '../network-transaction.mjs';
-import { macConfigPath, macNetworks, macRuntimeRevision, privateDirectory, readMacConfig, validateInstalledApp, installService, uninstallService } from './lifecycle.mjs';
+import { macConfigPath, macNetworks, macRuntimeRevision, privateDirectory, readMacConfig, installedServiceResources, installService, uninstallService } from './lifecycle.mjs';
 import { loadOrCreateSavedToken, credentialPath } from '../../bridge/dist/credentials.js';
 import { pairingUri } from '../../bridge/dist/pairing.js';
 import QRCode from '../../bridge/node_modules/qrcode/lib/index.js';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const bundledRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const UPGRADE_WAITING = 'An AI task is using a phone. PhoneBridge will finish updating its background service when the phone is idle.';
 /** True only while a connected phone has an AI task controlling, queued or executing. */
 export function upgradeBlocked(status) {
@@ -20,6 +20,7 @@ export function upgradeBlocked(status) {
     (device.busy === true || device.controlling === true || (Number.isInteger(device.waitingCount) && device.waitingCount > 0)));
 }
 export async function main(args = process.argv.slice(2)) {
+  let root = bundledRoot;
   if (args.includes('--report-path') && !args.includes('--diagnose')) throw new Error('--report-path requires --diagnose.');
   if (args.includes('--self-test')) {
     const result = spawnSync(process.execPath, ['--test', join(root, 'desktop', 'test', 'macos.test.mjs')], { encoding: 'utf8', timeout: 60000, maxBuffer: 1048576 });
@@ -36,13 +37,14 @@ export async function main(args = process.argv.slice(2)) {
     if (args.includes('--report-path')) { const destination=args[args.indexOf('--report-path')+1];if(!destination || resolve(destination)!==destination)throw new Error('Use an absolute report path.');const info=await lstat(destination).catch(e=>{if(e.code==='ENOENT')return undefined;throw e;});if(info && (!info.isFile()||info.isSymbolicLink()))throw new Error('Invalid diagnostic report file.');await writeFile(destination,report+'\n',{mode:0o600}); }
     console.log(report);return;
   }
-  await validateInstalledApp(root);
+  root = await installedServiceResources(root);
+  const nodePath = join(root, 'runtime', 'node');
   await privateDirectory(dirname(path), uid);
   await privateDirectory(join(homedir(), '.phonebridge'), uid);
   let saved = config;
-  if (!config) { const network = macNetworks()[0]; if (!network) throw new Error('Connect to a private LAN or VPN with an IPv4 address.'); config = {schema:'phonebridge-macos-desktop-v1',ownerUid:uid,projectRoot:root,nodePath:process.execPath,hostAddress:network.address,port:8767}; }
+  if (!config) { const network = macNetworks()[0]; if (!network) throw new Error('Connect to a private LAN or VPN with an IPv4 address.'); config = {schema:'phonebridge-macos-desktop-v1',ownerUid:uid,projectRoot:root,nodePath,hostAddress:network.address,port:8767}; }
   // Upgrading the App keeps the credential and logs; only our owned job can be refreshed.
-  config = { ...config, projectRoot: root, nodePath: process.execPath, credentialFile: config.credentialFile ?? credentialPath(), runtimeRevision: await macRuntimeRevision(root) };
+  config = { ...config, projectRoot: root, nodePath, credentialFile: config.credentialFile ?? credentialPath(), runtimeRevision: await macRuntimeRevision(root) };
   const token = await loadOrCreateSavedToken(config.credentialFile);
   let errorMessage, starting;
   const start = requestedAddress => {

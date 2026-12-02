@@ -72,6 +72,24 @@ export function launchAgent(config, home = homedir()) {
 <key>StandardOutPath</key><string>${xml(join(logDirectory, 'macos-service.stdout.log'))}</string><key>StandardErrorPath</key><string>${xml(join(logDirectory, 'macos-service.stderr.log'))}</string>
 </dict></plist>\n`;
 }
+function bundleHash(app) {
+  const result = spawnSync('/usr/bin/codesign', ['-d', '--verbose=4', app], { encoding: 'utf8', timeout: 5000 });
+  return result.status === 0 && /^CDHash=([0-9a-f]{40})$/m.exec(result.stderr)?.[1];
+}
+
+export async function installedServiceResources(resources, home = homedir(), hash = bundleHash,
+  verify = app => spawnSync('/usr/bin/codesign', ['--verify', '--strict', '--deep', app], {timeout: 30000}).status === 0) {
+  const app = dirname(dirname(resources));
+  if (!/\/AppTranslocation\/[^/]+\/d\/PhoneBridge\.app$/.test(app)) return validateInstalledApp(resources, home);
+  const runningHash = hash(app);
+  for (const folder of ['/Applications', join(home, 'Applications')]) {
+    const candidate = join(folder, 'PhoneBridge.app');
+    if (!runningHash || hash(candidate) !== runningHash || !verify(candidate)) continue;
+    return validateInstalledApp(join(candidate, 'Contents', 'Resources'), home);
+  }
+  throw new Error('Copy PhoneBridge.app to Applications before starting the service.');
+}
+
 export async function validateInstalledApp(resources, home = homedir()) {
   const absolute = resolve(resources);
   const app = dirname(dirname(absolute));
