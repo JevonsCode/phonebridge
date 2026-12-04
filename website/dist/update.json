@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "versionName": "0.9.1",
-  "versionCode": 4034,
-  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.9.1/phonebridge-0.9.1-arm64.apk",
-  "sha256": "57c4b9b6eecae73a538634aa3a8f5f2747eee9ad62702ca7a4ee1ee6f6024b84",
-  "size": 38806928,
-  "notes": "- Mac：打开新安装的 App 时，只要没有 AI 任务在控制或排队，就会直接更新后台服务，已连接的手机自动重连；有任务时会在手机空闲后自动完成更新（#20）。\n- 安卓：同一台电脑在手机上保存了多条记录时，USB 快连会使用在线的那条，不再显示为「已暂停」。\n\n0.9.0 的 USB 快连、屏幕光效、超级岛和分享流程说明见 [v0.9.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.9.0)。请同时更新电脑端和安卓端。"
+  "versionName": "0.10.0",
+  "versionCode": 4035,
+  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.10.0/phonebridge-0.10.0-arm64.apk",
+  "sha256": "fa2f3adcc40dac26a70ccb0e201b976e89474e0f251219c8270c040d1342d712",
+  "size": 38677596,
+  "notes": "安卓版 0.10.0 已可覆盖升级，保留已有配对、应用授权和收件记录。\n\n- 「设备」改为自适应卡片，支持搜索和连接状态筛选。正在使用的电脑排在前面，配对入口固定在底部。\n- 「来自电脑的文件」支持缩略图、应用内图片预览，以及按来源设备、设备系统和文件类型组合筛选。\n- 设置页新增搜索，可直接定位到对应的设置项。\n- 修复部分小米设备在打开输入法、输入搜索词时可能出现的界面卡顿。\n\n安装包适用于 ARM64 安卓手机，versionCode 为 4035。"
 }
