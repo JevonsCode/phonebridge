@@ -42,6 +42,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     private val nodes = mutableMapOf<String, AccessibilityNodeInfo>()
     private val imageWorker = Executors.newSingleThreadExecutor()
     private var uiEpoch = 0L
+    private var possibleSystemRefreshWindows: Set<Int> = emptySet()
     private var lastScreenshot: ScreenshotPolicy.Frame? = null
     private val operationTrail by lazy { OperationTrail(this) }
     private val controlIndicator by lazy { ControlIndicator(this) }
@@ -115,7 +116,9 @@ class PhoneAccessibilityService : AccessibilityService() {
         // A clock/status-bar refresh outside our verified screenshot crop does
         // not change the application image. Unknown, focused, overlapping and
         // structural events still invalidate the capture as before.
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+        // Window roots can block the Android main thread while an editor or IME is opening.
+        // Only a window excluded by a previous observation could qualify for this exception.
+        if (event != null && ObservationPolicy.isExcludedSystemRefresh(event.eventType, event.windowId, possibleSystemRefreshWindows)) {
             val excluded = try { windowScope().excludedSystemWindowIds } catch (_: Exception) { emptySet() }
             if (ObservationPolicy.isExcludedSystemRefresh(event.eventType, event.windowId, excluded)) return
         }
@@ -158,6 +161,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     fun invalidateNodes() {
+        possibleSystemRefreshWindows = emptySet()
         nodes.values.forEach { it.recycle() }
         nodes.clear()
         lastScreenshot = null
@@ -292,6 +296,7 @@ class PhoneAccessibilityService : AccessibilityService() {
                     !window.isFocused && !window.isActive && !area.isEmpty &&
                     !Rect.intersects(area, bounds)
             }.map { it.id }.toSet()
+            possibleSystemRefreshWindows = excludedSystemWindowIds
             return WindowScope(activePackage, rootId, bounds, screen.width(), screen.height(), foreign, excludedSystemWindowIds, occlusions)
         } finally {
             visible.forEach { it.recycle() }

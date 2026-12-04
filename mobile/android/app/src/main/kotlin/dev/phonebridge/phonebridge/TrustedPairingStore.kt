@@ -17,6 +17,8 @@ data class TrustedPairing(
     val actionsEnabled: Boolean,
     val resumeAllowed: Boolean,
     val registrationId: String = "",
+    val tailnetEndpoint: String = "",
+    val presenceKey: String = "",
 ) {
     override fun toString() = "TrustedPairing(redacted)"
 }

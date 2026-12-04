@@ -1,4 +1,6 @@
 import 'app_language.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 const ink = Color(0xFF202124);
@@ -182,9 +184,105 @@ class SettingsRow extends StatelessWidget {
   );
 }
 
-class ConnectionIllustration extends StatelessWidget {
-  const ConnectionIllustration({required this.connected, super.key});
+class ComputerDisplay extends StatelessWidget {
+  const ComputerDisplay({
+    required this.online,
+    required this.controlling,
+    super.key,
+  });
+  final bool online;
+  final bool controlling;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = controlling ? const Color(0xFF17664E) : blue;
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: 48,
+        height: 42,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              width: 44,
+              height: 29,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border.all(color: online ? color : muted, width: 2),
+                borderRadius: BorderRadius.circular(5),
+                color: online
+                    ? color.withValues(alpha: .12)
+                    : const Color(0xFF47505C),
+              ),
+              child: online
+                  ? Icon(
+                      controlling
+                          ? Icons.touch_app_rounded
+                          : Icons.check_rounded,
+                      size: 17,
+                      color: color,
+                    )
+                  : null,
+            ),
+            Container(height: 4, width: 3, color: muted),
+            Container(height: 2, width: 19, color: muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ConnectionIllustration extends StatefulWidget {
+  const ConnectionIllustration({required this.connected, this.phoneCount = 1, super.key});
+  final int phoneCount;
   final bool connected;
+  @override
+  State<ConnectionIllustration> createState() => _ConnectionIllustrationState();
+}
+
+class _ConnectionIllustrationState extends State<ConnectionIllustration> {
+  Timer? pulse;
+  int dot = 0;
+  bool get connected => widget.connected;
+
+  void updatePulse() {
+    final animate =
+        connected &&
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (!animate) {
+      pulse?.cancel();
+      pulse = null;
+      dot = 0;
+    } else {
+      pulse ??= Timer.periodic(const Duration(milliseconds: 400), (_) {
+        setState(() => dot = (dot + 1) % 3);
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    updatePulse();
+  }
+
+  @override
+  void didUpdateWidget(ConnectionIllustration oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    updatePulse();
+  }
+
+  @override
+  void dispose() {
+    pulse?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Semantics(
     label: tr(context, connected ? '手机与电脑已连接' : '手机等待连接电脑'),
@@ -192,14 +290,18 @@ class ConnectionIllustration extends StatelessWidget {
       child: SizedBox(
         height: 128,
         width: 280,
-        child: CustomPaint(painter: _ConnectionPainter(connected)),
+        child: RepaintBoundary(
+          child: CustomPaint(painter: _ConnectionPainter(connected, dot, widget.phoneCount)),
+        ),
       ),
     ),
   );
 }
 
 class _ConnectionPainter extends CustomPainter {
-  const _ConnectionPainter(this.connected);
+  const _ConnectionPainter(this.connected, this.dot, this.phoneCount);
+  final int phoneCount;
+  final int dot;
   final bool connected;
   @override
   void paint(Canvas c, Size s) {
@@ -226,6 +328,11 @@ class _ConnectionPainter extends CustomPainter {
       const Rect.fromLTWH(43, 18, 49, 87),
       const Radius.circular(10),
     );
+    for (var i = phoneCount.clamp(1, 3) - 1; i > 0; i--) {
+      final back = phone.shift(Offset(-6.0 * i, 3.0 * i));
+      c.drawRRect(back, Paint()..color = const Color(0xFFDBE6F6));
+      c.drawRRect(back, line);
+    }
     c.drawRRect(phone, Paint()..color = Colors.white);
     c.drawRRect(phone, line);
     c.drawLine(const Offset(61, 27), const Offset(74, 27), line);
@@ -252,11 +359,17 @@ class _ConnectionPainter extends CustomPainter {
     );
     c.drawLine(const Offset(218, 91), const Offset(218, 102), line);
     c.drawLine(const Offset(202, 103), const Offset(234, 103), line);
-    for (final x in [113.0, 131.0, 149.0]) {
+    for (var i = 0; i < 3; i++) {
+      final active = connected && dot == i;
       c.drawCircle(
-        Offset(x, 61),
-        3,
-        Paint()..color = connected ? blue : const Color(0xFFBBC3D0),
+        Offset(113.0 + 18 * i, 61),
+        active ? 4 : 3,
+        Paint()
+          ..color = active
+              ? blue
+              : connected
+              ? const Color(0xFF93B6E8)
+              : const Color(0xFFBBC3D0),
       );
     }
     if (connected) {
@@ -283,5 +396,5 @@ class _ConnectionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ConnectionPainter oldDelegate) =>
-      oldDelegate.connected != connected;
+      oldDelegate.connected != connected || oldDelegate.dot != dot || oldDelegate.phoneCount != phoneCount;
 }

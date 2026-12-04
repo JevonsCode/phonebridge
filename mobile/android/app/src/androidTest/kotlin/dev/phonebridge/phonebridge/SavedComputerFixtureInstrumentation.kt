@@ -76,9 +76,9 @@ class SavedComputerFixtureInstrumentation : Instrumentation() {
             // Fixture plumbing preserves durable Stop markers and every primary permission.
             // Selection / Forget behavior must be verified through the app separately.
             if (action == "resumePrimaryAfterFixtureRemoval") {
-                // Same persistence operation used by BridgeSession.selectComputer. No fake
-                // Accessibility service, transport launch, or claim of UI resume coverage.
+                // Restore the selection and the explicitly requested resume state separately.
                 store.select(primary.id)
+                store.update(primary.id, primary.pairing)
             } else if (next != before) store.write(next)
             val after = store.read()
             check(after == next)

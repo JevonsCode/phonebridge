@@ -31,6 +31,8 @@ object BridgeSession {
         private set
     private data class Transport(val id: String, var record: TrustedPairing, val serial: Long,
         var socket: WebSocket? = null, var client: OkHttpClient? = null,
+        var tailnetProbe: okhttp3.Call? = null,
+        var peerPhoneCount: Int = 1, var viaTailnet: Boolean = false,
         var connected: Boolean = false, var connecting: Boolean = false,
         var negotiatedV2: Boolean = false, var legacyNeedsObservation: Boolean = false,
         var error: String = "", var retryAttempt: Int = 0, var retry: Runnable? = null,
@@ -40,6 +42,43 @@ object BridgeSession {
         var timeout: Runnable? = null, var replied: Boolean = false, var invalidated: Boolean = false,
         val socket: WebSocket? = transport.socket)
     private val transports = linkedMapOf<String, Transport>()
+    private val presenceRequests = mutableMapOf<String, WebSocket>()
+    private val presenceAttempts = mutableMapOf<String, Long>()
+    private val presenceVerified = mutableMapOf<String, Long>()
+
+    fun bindPresence(phone: String, registration: String, key: String) {
+        requireOwnerUnlocked()
+        require(phone == deviceId && registration.isNotEmpty() && key.matches(Regex("[A-Za-z0-9_-]{43}")))
+        val computer = computers.entries.singleOrNull { it.pairing.registrationId == registration }
+            ?: throw BridgeFailure("NO_SAVED_PAIRING", "这个码不属于本机已配对的电脑")
+        require(computer.pairing.presenceKey.isEmpty() || computer.pairing.presenceKey == key) { "公网配对密钥不匹配" }
+        if (computer.pairing.presenceKey != key) {
+            updateTrust { store!!.update(computer.id, computer.pairing.copy(presenceKey = key)) }
+            transports[computer.id]?.record = entry(computer.id)!!.pairing
+        }
+        checkPresence(computer.id)
+    }
+
+    private fun checkPresence(id: String) {
+        val record = entry(id)?.pairing ?: return
+        if (!record.resumeAllowed || record.presenceKey.isEmpty() || service == null || presenceRequests.containsKey(id)) return
+        if (runCatching { requireOwnerUnlocked() }.isFailure) return
+        val now = SystemClock.elapsedRealtime()
+        if (presenceAttempts[id]?.let { now - it < 60000 } == true) return
+        presenceAttempts[id] = now
+        val probe = RelayPresence.check(record.presenceKey) { socket -> main.post {
+            val saved = entry(id)?.pairing
+            if (presenceRequests[id] === socket && saved?.resumeAllowed == true && saved.presenceKey == record.presenceKey)
+                presenceVerified[id] = SystemClock.elapsedRealtime()
+        } }
+        presenceRequests[id] = probe
+        main.postDelayed({ if (presenceRequests[id] === probe) presenceRequests.remove(id)?.cancel() }, 12000)
+    }
+    private fun stopPresence(id: String) {
+        presenceRequests.remove(id)?.cancel()
+        presenceAttempts.remove(id)
+        presenceVerified.remove(id)
+    }
     private val discovery = TrustedComputerDiscovery()
     private val discoveries = mutableMapOf<String, TrustedComputerDiscovery.Attempt>()
     private val discoveryTimes = mutableMapOf<String, Long>()
@@ -120,6 +159,7 @@ object BridgeSession {
     }
     fun detach(value: PhoneAccessibilityService) {
         if (service !== value) return
+        computers.entries.forEach { stopPresence(it.id) }
         localUse.end(LocalPhoneUse.Touch.ACCESSIBILITY)
         localUse.endRemoteGesture()
         cancelAllDiscoveries()
@@ -158,6 +198,8 @@ object BridgeSession {
             "waitingCount" to control.pendingTaskCount, "localUseActive" to localUse.active,
             "connecting" to transports.values.any { it.connecting }, "actionsEnabled" to actionsEnabled,
             "selectedConnected" to (selected?.connected == true),
+            "connectedPhoneCount" to ((transports[owner?.computerId]?.takeIf { it.connected }
+                ?: selected?.takeIf { it.connected } ?: transports.values.firstOrNull { it.connected })?.peerPhoneCount ?: 1),
             "selectedConnecting" to (selected?.connecting == true || selected?.retry != null),
             "selectedActionsEnabled" to (selected?.record?.actionsEnabled == true),
             "lastError" to (selected?.error?.ifEmpty { null } ?: globalError), "endpoint" to (selected?.record?.endpoint ?: ""),
@@ -172,6 +214,7 @@ object BridgeSession {
             "effectiveAllowedPackages" to (if (selected?.connected == true) selected.record.packages else emptyList<String>()),
             "permissionRevision" to appAccessRevision,
             "autoReconnectEnabled" to (saved?.resumeAllowed == true), "rememberedActions" to (saved?.actionsEnabled == true),
+            "computerReachableViaCloud" to (saved?.resumeAllowed == true && presenceVerified[computers.activeId]?.let { SystemClock.elapsedRealtime() - it < 65000 } == true),
             "reconnecting" to transports.values.any { it.retry != null },
             "controlOwnerId" to (owner?.computerId ?: ""), "controlOwnerName" to (owner?.name ?: ""),
             "awaitingGestureSettlement" to operationScope.awaitingGestureSettlement,
@@ -180,6 +223,7 @@ object BridgeSession {
             "controlling" to (owner != null), "screenAwakeMode" to getScreenAwakeMode(), "screenAwakeHeld" to (awake?.held == true),
             "deviceId" to deviceId, "deviceName" to Build.MODEL,
             "selectedViaUsb" to (selected?.connected == true && selected.viaUsb),
+            "selectedViaTailnet" to (selected?.connected == true && selected.viaTailnet),
             "usbRouteAvailable" to (usbHints.size > 0),
             "usbHostWithoutPhoneBridge" to UsbLinkPolicy.hostWithoutDesktop(usbHostSince, lastUsbHintAt, SystemClock.elapsedRealtime()),
             "adbEnabled" to (context?.let { runCatching { android.provider.Settings.Global.getInt(it.contentResolver, android.provider.Settings.Global.ADB_ENABLED, 0) == 1 }.getOrDefault(false) } ?: false),
@@ -202,6 +246,7 @@ object BridgeSession {
             "connecting" to (t?.connecting == true || t?.retry != null),
             "controlling" to (control.lease?.computerId == c.id), "lastError" to (t?.error ?: ""),
             "viaUsb" to (t?.connected == true && t.viaUsb),
+            "viaTailnet" to (t?.connected == true && t.viaTailnet),
             "state" to (if (control.lease?.computerId == c.id) "controlling" else if (t?.connected == true) "connected"
                 else if (t?.connecting == true || t?.retry != null) "connecting" else "paused"),
             "actionsEnabled" to c.pairing.actionsEnabled, "resumeAllowed" to c.pairing.resumeAllowed)
@@ -237,7 +282,7 @@ object BridgeSession {
         val request = t!!.socket!!.request()
         val url = request.url.newBuilder().encodedPath("/").query(null).fragment(null).build()
         return FileInbox.Source(url.toString().trimEnd('/'), request.header("Authorization")!!,
-            entry(t.id)?.name ?: url.host, t.serial)
+            entry(t.id)?.name ?: url.host, t.serial, entry(t.id)?.id.orEmpty(), entry(t.id)?.systemName.orEmpty())
     }
     fun isFileSourceCurrent(sourceGeneration: Long): Boolean = transports.values.any { it.serial == sourceGeneration && it.connected }
     fun offerFile(params: JSONObject): Map<String, Any> = fileInbox!!.offer(params, sourceFor(execution?.transport))
@@ -252,6 +297,7 @@ object BridgeSession {
         catch (_: Exception) { storageFailure() }
     }
     private fun storageFailure(): Nothing {
+        computers.entries.forEach { stopPresence(it.id) }
         cancelAllDiscoveries()
         try { store?.pauseAutomaticResume(); store?.markActionsPaused() } catch (_: Exception) { }
         computers = computers.copy(entries = computers.entries.map { it.copy(pairing = it.pairing.copy(resumeAllowed = false, actionsEnabled = false)) })
@@ -429,6 +475,7 @@ object BridgeSession {
     }
     fun setComputerResumeAllowed(id: String, enabled: Boolean) {
         val c = entry(id) ?: throw IllegalArgumentException("Unknown computer.")
+        if (!enabled) stopPresence(id)
         if (enabled) requireReady()
         updateTrust { store!!.update(id, c.pairing.copy(resumeAllowed = enabled)) }
         if (enabled) ensureTransport(id, entry(id)!!.pairing) else {
@@ -458,6 +505,7 @@ object BridgeSession {
     }
     fun forgetComputer(id: String) {
         require(entry(id) != null) { "Unknown computer." }
+        stopPresence(id)
         cancelDiscovery(id)
         transports[id]?.let { close(it); transports.remove(id) }
         control.revoke(id); authorityChanged()
@@ -466,12 +514,15 @@ object BridgeSession {
     fun forgetSavedConnection() { computers.activeId?.let { forgetComputer(it) } }
     /** Global owner Stop preserves every credential and pauses every independent transport. */
     fun disconnect(error: String = "") {
+        computers.entries.forEach { stopPresence(it.id) }
         cancelAllDiscoveries()
         control.clear(); authorityChanged()
         transports.values.toList().forEach { close(it, error) }
         try {
-            store?.pauseAutomaticResume()
-            updateTrust { store!!.pauseAll() }
+            updateTrust {
+                store!!.pauseAutomaticResume()
+                store!!.pauseAll()
+            }
         } catch (_: Exception) { globalError = "Could not persist Stop. Forget this computer before closing PhoneBridge." }
     }
     private fun tryAutoResume() {
@@ -566,6 +617,7 @@ object BridgeSession {
     fun isKnownToken(token: String): Boolean = computers.entries.any { it.pairing.token == token }
 
     private fun ensureTransport(id: String, record: TrustedPairing) {
+        if (!record.resumeAllowed) return
         val old = transports[id]
         if (old?.connected == true || old?.connecting == true || old?.retry != null) return
         // Fail before replacing the retry owner, so a newly locked phone keeps its retry timer.
@@ -580,7 +632,7 @@ object BridgeSession {
         return active === t && TransportLifecyclePolicy.isCurrent(t.serial, active?.serial, expectedSocket, active?.socket)
     }
     private fun open(t: Transport) {
-        val native = requireReady()
+        requireReady()
         t.connecting = true
         showNotification()
         val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS)
@@ -589,6 +641,25 @@ object BridgeSession {
         val usbEndpoint = usbHints.endpointFor(t.record.token)
         t.viaUsb = usbEndpoint != null && usbEndpoint != t.record.endpoint
         val route = if (usbEndpoint != null) EndpointPolicy.validate(usbEndpoint, true) else t.record.endpoint
+        val vpn = TailnetDiscovery.vpn(context)
+        if (usbEndpoint == null && vpn != null && t.retryAttempt > 0 && t.record.resumeAllowed &&
+            TailnetEndpoint.isValid(t.record.tailnetEndpoint)) {
+            t.tailnetProbe = TailnetDiscovery.challenge(client, t.record.tailnetEndpoint, t.record, false, vpn) { verified ->
+                main.post {
+                    if (!current(t) || !t.connecting || !ComputerDiscoveryProtocol.sameResumableTrust(t.record, entry(t.id)?.pairing)) return@post
+                    try {
+                        if (verified != null && TailnetDiscovery.vpn(context) == vpn) {
+                            t.viaTailnet = true
+                            connectSocket(t, client.newBuilder().socketFactory(vpn.socketFactory).build(), verified)
+                        } else connectSocket(t, client, route)
+                    } catch (e: BridgeFailure) { lost(t, e.message ?: LOCKED_NOTICE) }
+                }
+            }
+        } else connectSocket(t, client, route)
+    }
+
+    private fun connectSocket(t: Transport, client: OkHttpClient, route: String) {
+        val native = requireReady()
         val request = Request.Builder().url(route).header("Authorization", "Bearer " + t.record.token).build()
         t.socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) { main.post {
@@ -603,10 +674,20 @@ object BridgeSession {
                 t.connectTimeout?.let { main.removeCallbacks(it) }; t.connectTimeout = null
                 cancelDiscovery(t.id)
                 t.connecting = false; t.connected = true; t.retryAttempt = 0; t.error = ""; globalError = ""
+                if (route != t.record.tailnetEndpoint && entry(t.id)?.pairing?.resumeAllowed == true) {
+                    t.tailnetProbe = TailnetDiscovery.challenge(client, route, t.record, true, null) { hint -> main.post {
+                        val saved = entry(t.id)?.pairing
+                        if (hint != null && saved != null && saved.tailnetEndpoint != hint && current(t, ws) &&
+                            t.connected && ComputerDiscoveryProtocol.sameResumableTrust(t.record, saved)) {
+                            try { updateTrust { store!!.update(t.id, saved.copy(tailnetEndpoint = hint)) } }
+                            catch (_: BridgeFailure) { /* LAN remains usable if saving the optional route fails. */ }
+                        }
+                    } }
+                }
                 val hello = JSONObject().put("type", "hello").put("protocol", 1).put("device", "Android").put("readOnly", !t.record.actionsEnabled)
                 t.negotiatedV2 = response.header("X-PhoneBridge-Protocol") == "2"
                 if (t.negotiatedV2) hello.put("protocol", 2).put("deviceId", deviceId)
-                    .put("device", Build.MODEL).put("capabilities", JSONArray(listOf("multi_device", "control_lease", "control_queue", "element_actions", "state_v2", "display_awake", "clipboard", "selectors", "image_coordinates", "text_actions", "control_renew")))
+                    .put("device", Build.MODEL).put("capabilities", JSONArray(listOf("multi_device", "control_lease", "control_queue", "element_actions", "state_v2", "display_awake", "clipboard", "selectors", "image_coordinates", "text_actions", "control_renew", "phone_count")))
                 if (t.negotiatedV2 && response.header("X-PhoneBridge-Device-Management") == "1" && t.record.registrationId.isNotEmpty()) hello.put("registrationId", t.record.registrationId)
                 if (!ws.send(hello.toString())) lost(t, "Connection was interrupted.") else { sendStatus(t); showNotification() }
             } }
@@ -705,15 +786,18 @@ object BridgeSession {
             usbHints.forget(t.record.token); t.retryAttempt = 0
         }
         close(t, error); discoverComputer(t); scheduleReconnect(t)
+        checkPresence(t.id)
     }
     private fun pause(t: Transport, error: String) {
         if (!current(t)) return
+        stopPresence(t.id)
         cancelDiscovery(t.id)
         control.revoke(t.id); authorityChanged()
         close(t, error)
         entry(t.id)?.let { c -> updateTrust { store!!.update(t.id, c.pairing.copy(resumeAllowed = false)) } }
     }
     private fun close(t: Transport, error: String = "") {
+        t.tailnetProbe?.cancel(); t.tailnetProbe = null
         control.disconnect(t.id, t.serial)
         if (execution?.transport === t) execution?.invalidated = true
         authorityChanged()
@@ -747,6 +831,11 @@ object BridgeSession {
     private fun receive(t: Transport, text: String) {
         if (!t.connected) return
         val request = try { JSONObject(text) } catch (_: Exception) { pause(t, "Invalid command format."); return }
+        if (t.negotiatedV2 && request.optString("type") == "phone_count" && !request.has("method")) {
+            t.peerPhoneCount = request.optInt("count", 1).coerceIn(1, 64)
+            broadcastStatus()
+            return
+        }
         val id = request.opt("id") as? String
         val method = request.opt("method") as? String
         if (id == null || !id.matches(Regex("[A-Za-z0-9_-]{1,128}")) || method == null) { pause(t, "Invalid command format."); return }

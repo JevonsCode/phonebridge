@@ -30,8 +30,8 @@ data class TrustedComputers(val entries: List<TrustedComputer> = emptyList(), va
     }
 
     fun select(id: String): TrustedComputers {
-        val entry = entries.find { it.id == id } ?: throw BridgeFailure("NO_SAVED_PAIRING", "Pair with your computer first.")
-        return copy(entries = entries.map { if (it.id == id) entry.copy(pairing = entry.pairing.copy(resumeAllowed = true)) else it }, activeId = id)
+        if (entries.none { it.id == id }) throw BridgeFailure("NO_SAVED_PAIRING", "Pair with your computer first.")
+        return copy(activeId = id)
     }
 
     fun forgetActive() = copy(entries = entries.filterNot { it.id == activeId }, activeId = null)
@@ -89,6 +89,8 @@ data class TrustedComputers(val entries: List<TrustedComputer> = emptyList(), va
             .put("token", pairing.token).put("allowInsecureLocal", pairing.allowInsecureLocal)
             .put("packages", JSONArray(pairing.packages)).put("actionsEnabled", pairing.actionsEnabled)
             .put("resumeAllowed", pairing.resumeAllowed).put("registrationId", pairing.registrationId)
+            .put("tailnetEndpoint", pairing.tailnetEndpoint)
+            .put("presenceKey", pairing.presenceKey)
 
         private fun pairingFrom(json: JSONObject): TrustedPairing {
             val savedPackages = json.getJSONArray("packages")
@@ -97,7 +99,9 @@ data class TrustedComputers(val entries: List<TrustedComputer> = emptyList(), va
             val registrationId = json.optString("registrationId", "")
             require(registrationId.isEmpty() || (registrationId.length == 36 && UUID.fromString(registrationId).toString() == registrationId.lowercase()))
             return TrustedPairing(json.getString("endpoint"), json.getString("token"), json.getBoolean("allowInsecureLocal"),
-                packages, json.getBoolean("actionsEnabled"), json.getBoolean("resumeAllowed"), registrationId)
+                packages, json.getBoolean("actionsEnabled"), json.getBoolean("resumeAllowed"), registrationId,
+                json.optString("tailnetEndpoint", "").takeIf(TailnetEndpoint::isValid).orEmpty(),
+                json.optString("presenceKey", "").also { require(it.isEmpty() || it.matches(Regex("[A-Za-z0-9_-]{43}"))) })
         }
     }
 }

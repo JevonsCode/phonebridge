@@ -6,6 +6,9 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.util.Size
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.AtomicFile
@@ -46,9 +49,9 @@ class FileInbox(private val context: Context) {
             return Pair(IncomingFile.parse(metadata), deadline)
         }
     }
-    data class Source(val origin: String, val authorization: String, val name: String, val generation: Long)
+    data class Source(val origin: String, val authorization: String, val name: String, val generation: Long, val deviceId: String = "", val system: String = "")
     /** [uri] is the published copy; files from older versions keep a private copy until migrated. */
-    private data class Entry(val file: IncomingFile, val sourceName: String, var state: String, var time: String = Instant.now().toString(), var error: String = "", var source: Source? = null, val expires: Long = System.currentTimeMillis() + 600000, var uri: Uri? = null, var relativePath: String = "")
+    private data class Entry(val file: IncomingFile, val sourceName: String, var state: String, var time: String = Instant.now().toString(), var error: String = "", var source: Source? = null, val expires: Long = System.currentTimeMillis() + 600000, var uri: Uri? = null, var relativePath: String = "", val deviceId: String = "", val system: String = "")
     private data class Published(val uri: Uri, val relativePath: String)
     private val root = File(context.filesDir, "inbox").apply { mkdirs() }
     private val index = AtomicFile(File(root, "index.json"))
@@ -58,6 +61,7 @@ class FileInbox(private val context: Context) {
     @Volatile private var galleryEnabled = preferences.getBoolean("save_media_to_gallery", true)
     private val receiveQueue = FileReceiveQueue(preferences.getBoolean("auto_receive_enabled", true))
     private val worker = Executors.newSingleThreadExecutor()
+    private val previewWorker = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).callTimeout(60, TimeUnit.SECONDS).build()
     private var call: Call? = null
     private var lastCheck = 0L
@@ -89,6 +93,7 @@ class FileInbox(private val context: Context) {
                 val file = IncomingFile.parse(record.getJSONObject("file"))
                 val uri = record.optString("uri").takeIf { it.startsWith("content://") }?.let(Uri::parse)
                 val entry = Entry(file, record.optString("sourceName").take(180), "received", record.getString("time"), uri = uri,
+                    deviceId = record.optString("deviceId"), system = record.optString("system"),
                     relativePath = record.optString("relativePath").ifEmpty { uri?.toString()?.let { MediaReceiptPolicy.storedDestination(it)?.relativePath } ?: "" })
                 if (uri != null || (privateCopy(file).isFile && privateCopy(file).length() == file.size)) entries.add(entry)
             }
@@ -189,7 +194,7 @@ class FileInbox(private val context: Context) {
 
     private fun persist() {
         val data = JSONObject().put("files", JSONArray(entries.filter { it.state == "received" }.map {
-            JSONObject().put("file", it.file.json()).put("sourceName", it.sourceName).put("time", it.time).put("uri", it.uri?.toString() ?: "").put("relativePath", it.relativePath)
+            JSONObject().put("file", it.file.json()).put("sourceName", it.sourceName).put("deviceId", it.deviceId).put("system", it.system).put("time", it.time).put("uri", it.uri?.toString() ?: "").put("relativePath", it.relativePath)
         })).put("events", JSONArray(events.map { JSONObject(it) }))
         val output = index.startWrite()
         try { output.write(data.toString().toByteArray()); index.finishWrite(output) }
@@ -212,8 +217,9 @@ class FileInbox(private val context: Context) {
         expirePending()
         forgetDeletedFiles()
         return entries.asReversed().map { entry ->
+            val mime = previewType(entry.file)
             mutableMapOf<String, Any>("id" to entry.file.id, "name" to entry.file.name, "size" to entry.file.size,
-                "sourceName" to entry.sourceName, "state" to entry.state, "error" to entry.error, "time" to entry.time,
+                "sourceName" to entry.sourceName, "deviceId" to entry.deviceId, "system" to entry.system, "mimeType" to mime, "canPreview" to (entry.state == "received" && supportsPreview(mime)), "state" to entry.state, "error" to entry.error, "time" to entry.time,
                 "autoReceiveEnabled" to autoReceiveEnabled).apply {
                 if (entry.state == "pending" || entry.state == "receiving") put("expiresAt", entry.expires)
                 entry.uri?.toString()?.let { uri -> MediaReceiptPolicy.storedDestination(uri)?.let { destination ->
@@ -241,7 +247,7 @@ class FileInbox(private val context: Context) {
         val reserved = entries.filter { it.state == "received" || it.state == "pending" || it.state == "receiving" }
         require(reserved.sumOf { it.file.size } + file.size <= MAX_BYTES) { "Inbox full. Remove received files first." }
         entries.removeAll { it.state != "received" && it.state != "pending" && it.state != "receiving" }
-        val entry = Entry(file, source.name, "pending", source = source, expires = deadline)
+        val entry = Entry(file, source.name, "pending", source = source, expires = deadline, deviceId = source.deviceId, system = source.system)
         receiveQueue.offer(file.id, source.generation)
         entries.add(entry); record(entry, "pending")
         receiveNext()
@@ -363,11 +369,64 @@ class FileInbox(private val context: Context) {
         persist()
         return old.size
     }
-    fun share(activity: Activity, id: String) {
-        val entry = entry(id); require(entry.state == "received")
-        val uri = entry.uri ?: privateCopy(entry.file).let {
+    private fun previewType(file: IncomingFile): String {
+        if (file.mimeType != "application/octet-stream") return file.mimeType
+        val extension = file.name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+        return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: file.mimeType
+    }
+
+    private fun supportsPreview(type: String) = type.startsWith("image/") || type.startsWith("video/") ||
+        type.startsWith("audio/") || type.startsWith("text/") || type.startsWith("application/vnd.openxmlformats-officedocument.") ||
+        type.startsWith("application/vnd.oasis.opendocument.") || type in setOf("application/pdf", "application/rtf",
+            "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint")
+
+    private fun readableUri(entry: Entry): Uri {
+        require(entry.state == "received")
+        return entry.uri ?: privateCopy(entry.file).let {
             require(it.isFile); FileProvider.getUriForFile(context, "${context.packageName}.files", it)
         }
+    }
+
+    fun previewImage(id: String, thumbnail: Boolean, complete: (ByteArray?) -> Unit) {
+        val entry = entries.find { it.file.id == id && it.state == "received" }
+        if (entry == null) { complete(null); return }
+        val uri = readableUri(entry)
+        val resolver = context.contentResolver
+        previewWorker.execute {
+            val bytes = runCatching {
+                val size = if (thumbnail) 144 else 1920
+                fun decodeImage(): Bitmap {
+                    require(previewType(entry.file).startsWith("image/"))
+                    return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                        val scale = minOf(1.0, size.toDouble() / maxOf(info.size.width, info.size.height))
+                        decoder.setTargetSize(maxOf(1, (info.size.width * scale).toInt()), maxOf(1, (info.size.height * scale).toInt()))
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                }
+                val bitmap = if (thumbnail) runCatching { resolver.loadThumbnail(uri, Size(size, size), null) }
+                    .getOrElse { decodeImage() } else decodeImage()
+                try {
+                    java.io.ByteArrayOutputStream().use { out ->
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+                        out.toByteArray()
+                    }
+                } finally { bitmap.recycle() }
+            }.getOrNull()
+            BridgeSession.main.post { complete(bytes.takeIf { entry in entries }) }
+        }
+    }
+
+    fun openPreview(activity: Activity, id: String) {
+        val entry = entry(id)
+        val uri = readableUri(entry)
+        val type = previewType(entry.file)
+        require(supportsPreview(type)) { "Unsupported preview format." }
+        activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+
+    fun share(activity: Activity, id: String) {
+        val entry = entry(id)
+        val uri = readableUri(entry)
         val intent = Intent(Intent.ACTION_SEND).setType(entry.file.mimeType)
             .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = ClipData.newUri(context.contentResolver, entry.file.name, uri)

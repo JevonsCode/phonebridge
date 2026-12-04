@@ -112,6 +112,17 @@ class MainActivity : FlutterActivity() {
                         "receiveFile" -> { BridgeSession.fileInbox!!.receive(call.argument<String>("id") ?: ""); result.success(null) }
                         "declineFile" -> { BridgeSession.fileInbox!!.decline(call.argument<String>("id") ?: ""); result.success(null) }
                         "removeReceivedFile" -> { BridgeSession.fileInbox!!.remove(call.argument<String>("id") ?: ""); result.success(null) }
+                        "fileThumbnail", "filePreviewImage" -> BridgeSession.fileInbox!!.previewImage(
+                            call.argument<String>("id") ?: "", thumbnail = call.method == "fileThumbnail"
+                        ) { result.success(it) }
+                        "openFilePreview" -> {
+                            try {
+                                BridgeSession.fileInbox!!.openPreview(this, call.argument<String>("id") ?: "")
+                                result.success(null)
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                result.error("NO_FILE_VIEWER", "手机上没有可预览此文件的应用", null)
+                            }
+                        }
                         "shareFile" -> { BridgeSession.fileInbox!!.share(this, call.argument<String>("id") ?: ""); result.success(null) }
                         "storageStatus" -> result.success(BridgeSession.fileInbox!!.storage())
                         "openFilesFolder" -> {
@@ -174,6 +185,11 @@ class MainActivity : FlutterActivity() {
                                 call.argument<List<String>>("packages") ?: emptyList()))
                         }
                         "listComputers" -> result.success(BridgeSession.computerList())
+                        "bindPresence" -> {
+                            BridgeSession.bindPresence(call.argument<String>("device") ?: "",
+                                call.argument<String>("registration") ?: "", call.argument<String>("key") ?: "")
+                            result.success(null)
+                        }
                         "selectComputer" -> {
                             cancelDesktopRecovery()
                             BridgeSession.selectComputer(call.argument<String>("id") ?: "")

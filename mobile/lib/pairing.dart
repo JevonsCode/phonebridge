@@ -7,6 +7,13 @@ class PairingData {
 
   static PairingData parse(String raw) {
     const invalid = FormatException('这不是有效的 PhoneBridge 配对二维码，请重新打开电脑端配对页面。');
+    if (raw.startsWith('phonebridge://presence?')) {
+      const uuid = r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}';
+      final pattern = RegExp('^phonebridge://presence\\?v=1&device=($uuid)&registration=($uuid)&key=([A-Za-z0-9_-]{43})\$');
+      final match = raw.length <= 256 ? pattern.firstMatch(raw) : null;
+      if (match == null || match.end != raw.length) throw invalid;
+      return PresencePairing(match[1]!, match[2]!, match[3]!);
+    }
     try {
       if (raw.isEmpty ||
           raw.length > 4096 ||
@@ -85,4 +92,11 @@ class PairingData {
 
   @override
   String toString() => 'PairingData(redacted)';
+}
+
+class PresencePairing extends PairingData {
+  const PresencePairing(this.device, this.registration, this.key) : super._('', '');
+  final String device;
+  final String registration;
+  final String key;
 }

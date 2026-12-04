@@ -15,6 +15,8 @@ import 'file_inbox.dart';
 import 'file_receive_setting.dart';
 import 'automation_settings.dart';
 import 'operation_history.dart';
+import 'settings_search.dart';
+import 'device_card.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 void main() {
@@ -157,6 +159,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
       status['connected'] == true ||
       status['connecting'] == true ||
       status['reconnecting'] == true ||
+      computers.any((computer) => computer['resumeAllowed'] == true) ||
       autoReconnect;
   bool get enabled => status['accessibilityEnabled'] == true;
   bool get accessibilityAuthorized =>
@@ -519,6 +522,19 @@ class _ConnectionPageState extends State<ConnectionPage> {
         ),
       );
       if (!mounted || pairing == null) return;
+      if (pairing is PresencePairing) {
+        try {
+          await channel.invokeMethod<void>('bindPresence', {
+            'device': pairing.device, 'registration': pairing.registration, 'key': pairing.key,
+          });
+          if (!mounted) return;
+          setState(() => showPairing = false);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, '已绑定这对设备的公网在线验证'))));
+        } on PlatformException {
+          if (mounted) setState(() => error = tr(context, '无法绑定，请核对电脑上的设备名称和配对码'));
+        }
+        return;
+      }
       await refresh();
       if (!mounted) return;
       setState(() {
@@ -677,6 +693,16 @@ class _ConnectionPageState extends State<ConnectionPage> {
                   ),
                   const SizedBox(width: 12),
                 ]
+              : !showPairing && tab == 1
+              ? [
+                  IconButton(
+                    key: const Key('settings-search'),
+                    tooltip: tr(context, '搜索设置'),
+                    onPressed: searchSettings,
+                    icon: const Icon(Icons.search_rounded),
+                  ),
+                  const SizedBox(width: 12),
+                ]
               : null,
         ),
         bottomNavigationBar: showPairing && !anyConnectionActive
@@ -699,8 +725,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
                               onPressed: busy
                                   ? null
                                   : () => perform('disconnect'),
-                              icon: const Icon(Icons.pause_rounded, size: 20),
-                              label: Text(tr(context, '暂停连接')),
+                              icon: const Icon(Icons.block_rounded, size: 20),
+                              label: Text(tr(context, '禁止所有设备控制')),
                             ),
                           ),
                         ),
@@ -820,6 +846,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
         ? '授权仍然保留，正在等待系统恢复无障碍服务。'
         : needsAccessibility
         ? '请开启 PhoneBridge 无障碍服务，已记住的电脑会自动连接。'
+        : !connected && status['computerReachableViaCloud'] == true
+        ? '已通过 Cloudflare 验证电脑在线，正在等待控制连接。'
         : autoReconnect && reconnectFailed
         ? '暂时连不上电脑。请确认电脑端 PhoneBridge 已打开，手机能通过局域网或受信任的 VPN 访问电脑。'
         : autoReconnect
@@ -829,7 +857,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
         : '连接电脑，让 AI 帮你处理手机上的事';
     return [
       const SizedBox(height: 12),
-      Center(child: ConnectionIllustration(connected: anyConnected)),
+      Center(child: ConnectionIllustration(connected: anyConnected, phoneCount: status['connectedPhoneCount'] as int? ?? 1)),
       const SizedBox(height: 22),
       Text(
         tr(context, title),
@@ -845,11 +873,11 @@ class _ConnectionPageState extends State<ConnectionPage> {
           style: const TextStyle(color: Color(0xFF26734D), fontSize: 13),
         ),
       ],
-      if (status['selectedViaUsb'] == true) ...[
+      if (status['selectedViaUsb'] == true || status['selectedViaTailnet'] == true) ...[
         const SizedBox(height: 6),
         Text(
-          tr(context, '已通过 USB 连接'),
-          key: const Key('connected-via-usb'),
+          tr(context, status['selectedViaTailnet'] == true ? '已通过 Tailscale 连接' : '已通过 USB 连接'),
+          key: Key(status['selectedViaTailnet'] == true ? 'connected-via-tailnet' : 'connected-via-usb'),
           textAlign: TextAlign.center,
           style: const TextStyle(color: muted, fontSize: 13),
         ),
@@ -1018,275 +1046,369 @@ class _ConnectionPageState extends State<ConnectionPage> {
     ];
   }
 
-  List<Widget> settingsView() => [
-    const SizedBox(height: 12),
-    if (hasSavedPairing || connected) ...[
-      ProtectedControl(
-        name: 'allow-all',
-        child: FilledButton.icon(
-          key: const Key('allow-all-automation'),
-          onPressed: busy ? null : () => perform('allowAllAutomation'),
-          icon: const Icon(Icons.done_all_rounded, size: 20),
-          label: Text(tr(context, '全部允许')),
-        ),
+  final settingKeys = <String, GlobalKey>{};
+  final searchableSettings = <String, String>{};
+
+  Widget settingAnchor(String title, Widget child, [String description = '']) {
+    searchableSettings[title] = description;
+    // Keep the scroll anchor separate so a settings group can still remount its controls.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: 0, key: settingKeys.putIfAbsent(title, () => GlobalKey())),
+        child,
+      ],
+    );
+  }
+
+  Widget settingRow(SettingsRow row) =>
+      settingAnchor(row.title, row, row.subtitle ?? '');
+
+  Future<void> searchSettings() async {
+    final selected = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => SettingsSearchPage(items: Map.of(searchableSettings)),
       ),
+    );
+    if (!mounted || selected == null) return;
+    final target = settingKeys[selected]?.currentContext;
+    if (target != null && target.mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        alignment: .25,
+        duration: const Duration(milliseconds: 240),
+      );
+    }
+  }
+
+  List<Widget> settingsView() {
+    searchableSettings.clear();
+    return [
       const SizedBox(height: 12),
-    ],
-    SurfaceGroup(
-      key: ValueKey('automation-$automationRevision'),
-      children: const [
-        AutomationSetting(
-          preference: 'ClipboardAccessEnabled',
-          title: '允许 AI 使用剪贴板',
-          subtitle: '读取、复制和粘贴手机上的文字',
-        ),
-        FileReceiveSetting(),
-        AutomationSetting(
-          preference: 'SaveMediaToGallery',
-          title: '图片和视频保存到相册',
-          subtitle: '收到后可直接在其他应用中选择',
-        ),
-        AutomationSetting(
-          preference: 'ProtectConnectionControls',
-          defaultValue: false,
-          title: '避免 AI 误断开连接',
-          subtitle: '保护连接和授权开关，防止操作中误触',
-        ),
-      ],
-    ),
-    const SizedBox(height: 12),
-    const SurfaceGroup(
-      children: [
-        AutomationSetting(
-          preference: 'TapJitter',
-          defaultValue: false,
-          title: '点击抖动',
-          subtitle: '每次单击在目标中心半径 10 像素内随机取点',
-        ),
-        AutomationSetting(
-          preference: 'RandomControlDelay',
-          defaultValue: false,
-          title: '随机操作延迟',
-          subtitle: '每次 AI 操作前随机等待 0.3～1.3 秒',
-        ),
-        OperationTrailSetting(),
-        ControlIndicatorSetting(),
-      ],
-    ),
-    const SizedBox(height: 12),
-    const SurfaceGroup(children: [ScreenAwakeSetting()]),
-    const SizedBox(height: 28),
-    sectionLabel('连接与权限'),
-    SurfaceGroup(
-      children: [
-        SettingsRow(
-          icon: Icons.accessibility_new_rounded,
-          title: '无障碍服务',
-          subtitle: enabled
-              ? '已开启'
-              : accessibilityAuthorized
-              ? '已授权 · 等待恢复'
-              : '尚未开启',
-          onTap: busy ? null : () => perform('openAccessibilitySettings'),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Divider(),
-        ),
+      if (hasSavedPairing || connected) ...[
         ProtectedControl(
-          name: 'computers',
-          child: SettingsRow(
-            icon: Icons.laptop_mac_outlined,
-            title: '已记住的电脑',
-            subtitle: computers.isNotEmpty || hasSavedPairing
-                ? computerAddress
-                : '尚未配对',
-            onTap: busy || startingDesktop
-                ? null
-                : computers.isNotEmpty || hasSavedPairing
-                ? showComputer
-                : openPairing,
+          name: 'allow-all',
+          child: settingAnchor(
+            '全部允许',
+            FilledButton.icon(
+              key: const Key('allow-all-automation'),
+              onPressed: busy ? null : () => perform('allowAllAutomation'),
+              icon: const Icon(Icons.done_all_rounded, size: 20),
+              label: Text(tr(context, '全部允许')),
+            ),
           ),
         ),
-        if (hasSavedPairing || connected || connecting) ...[
+        const SizedBox(height: 12),
+      ],
+      SurfaceGroup(
+        key: ValueKey('automation-$automationRevision'),
+        children: [
+          settingAnchor(
+            '允许 AI 使用剪贴板',
+            const AutomationSetting(
+              preference: 'ClipboardAccessEnabled',
+              title: '允许 AI 使用剪贴板',
+              subtitle: '读取、复制和粘贴手机上的文字',
+            ),
+            '读取、复制和粘贴手机上的文字',
+          ),
+          settingAnchor('自动接收电脑文件', const FileReceiveSetting()),
+          settingAnchor(
+            '图片和视频保存到相册',
+            const AutomationSetting(
+              preference: 'SaveMediaToGallery',
+              title: '图片和视频保存到相册',
+              subtitle: '收到后可直接在其他应用中选择',
+            ),
+            '收到后可直接在其他应用中选择',
+          ),
+          settingAnchor(
+            '避免 AI 误断开连接',
+            const AutomationSetting(
+              preference: 'ProtectConnectionControls',
+              defaultValue: false,
+              title: '避免 AI 误断开连接',
+              subtitle: '保护连接和授权开关，防止操作中误触',
+            ),
+            '保护连接和授权开关，防止操作中误触',
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      SurfaceGroup(
+        children: [
+          settingAnchor(
+            '点击抖动',
+            const AutomationSetting(
+              preference: 'TapJitter',
+              defaultValue: false,
+              title: '点击抖动',
+              subtitle: '每次单击在目标中心半径 10 像素内随机取点',
+            ),
+            '每次单击在目标中心半径 10 像素内随机取点',
+          ),
+          settingAnchor(
+            '随机操作延迟',
+            const AutomationSetting(
+              preference: 'RandomControlDelay',
+              defaultValue: false,
+              title: '随机操作延迟',
+              subtitle: '每次 AI 操作前随机等待 0.3～1.3 秒',
+            ),
+            '每次 AI 操作前随机等待 0.3～1.3 秒',
+          ),
+          settingAnchor('显示操作轨迹', const OperationTrailSetting()),
+          settingAnchor('AI 控制提示', const ControlIndicatorSetting()),
+        ],
+      ),
+      const SizedBox(height: 12),
+      SurfaceGroup(
+        children: [settingAnchor('保持屏幕常亮', const ScreenAwakeSetting())],
+      ),
+      const SizedBox(height: 28),
+      sectionLabel('连接与权限'),
+      SurfaceGroup(
+        children: [
+          settingRow(
+            SettingsRow(
+              icon: Icons.accessibility_new_rounded,
+              title: '无障碍服务',
+              subtitle: enabled
+                  ? '已开启'
+                  : accessibilityAuthorized
+                  ? '已授权 · 等待恢复'
+                  : '尚未开启',
+              onTap: busy ? null : () => perform('openAccessibilitySettings'),
+            ),
+          ),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 20),
             child: Divider(),
           ),
-          appAccessEntry('settings-app-access'),
+          ProtectedControl(
+            name: 'computers',
+            child: settingRow(
+              SettingsRow(
+                icon: Icons.laptop_mac_outlined,
+                title: '设备',
+                subtitle: computers.isNotEmpty || hasSavedPairing
+                    ? computerAddress
+                    : '尚未配对',
+                onTap: busy || startingDesktop
+                    ? null
+                    : computers.isNotEmpty || hasSavedPairing
+                    ? showComputer
+                    : openPairing,
+              ),
+            ),
+          ),
+          if (hasSavedPairing || connected || connecting) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Divider(),
+            ),
+            settingAnchor('允许访问的应用', appAccessEntry('settings-app-access')),
+          ],
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Divider(),
+          ),
+          settingRow(
+            SettingsRow(
+              key: const Key('notification-permission'),
+              icon: Icons.notifications_none_rounded,
+              title: '连接通知',
+              subtitle: status['notificationsEnabled'] == false
+                  ? '已关闭 · 连接需要此通知'
+                  : '已允许',
+              onTap: busy ? null : () => perform('openNotificationSettings'),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Divider(),
+          ),
+          settingRow(
+            SettingsRow(
+              key: const Key('live-update-permission'),
+              icon: Icons.bolt_rounded,
+              title: '实时更新',
+              subtitle: status['liveUpdatesApi'] != true
+                  ? '${tr(context, '本机系统不支持，显示为普通通知')} · Android ${status['systemSdk'] ?? ''}'
+                  : status['liveUpdatesAllowed'] == true
+                  ? '已开启 · AI 控制和排队时显示在状态栏'
+                  : '已关闭 · 点击开启',
+              onTap: busy ? null : () => perform('openLiveUpdateSettings'),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Divider(),
+          ),
+          settingRow(
+            SettingsRow(
+              key: const Key('usb-quick-connect'),
+              icon: Icons.usb_rounded,
+              title: 'USB 快连',
+              subtitle: status['selectedViaUsb'] == true
+                  ? '已通过 USB 连接'
+                  : status['usbRouteAvailable'] == true
+                  ? '已检测到 USB 电脑'
+                  : '插上数据线，在电脑端完成 USB 调试授权',
+              onTap: () => showInfo('USB 快连', usbHelp),
+            ),
+          ),
         ],
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Divider(),
-        ),
-        SettingsRow(
-          key: const Key('notification-permission'),
-          icon: Icons.notifications_none_rounded,
-          title: '连接通知',
-          subtitle: status['notificationsEnabled'] == false
-              ? '已关闭 · 连接需要此通知'
-              : '已允许',
-          onTap: busy ? null : () => perform('openNotificationSettings'),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Divider(),
-        ),
-        SettingsRow(
-          key: const Key('live-update-permission'),
-          icon: Icons.bolt_rounded,
-          title: '实时更新',
-          subtitle: status['liveUpdatesApi'] != true
-              ? '${tr(context, '本机系统不支持，显示为普通通知')} · Android ${status['systemSdk'] ?? ''}'
-              : status['liveUpdatesAllowed'] == true
-              ? '已开启 · AI 控制和排队时显示在状态栏'
-              : '已关闭 · 点击开启',
-          onTap: busy ? null : () => perform('openLiveUpdateSettings'),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Divider(),
-        ),
-        SettingsRow(
-          key: const Key('usb-quick-connect'),
-          icon: Icons.usb_rounded,
-          title: 'USB 快连',
-          subtitle: status['selectedViaUsb'] == true
-              ? '已通过 USB 连接'
-              : status['usbRouteAvailable'] == true
-              ? '已检测到 USB 电脑'
-              : '插上数据线，在电脑端完成 USB 调试授权',
-          onTap: () => showInfo('USB 快连', usbHelp),
-        ),
-      ],
-    ),
-    const SizedBox(height: 28),
-    sectionLabel('存储'),
-    SurfaceGroup(
-      children: [
-        SettingsRow(
-          key: const Key('open-files-folder'),
-          icon: Icons.folder_open_outlined,
-          title: '文件夹',
-          subtitle: storage == null
-              ? '下载/PhoneBridge'
-              : '${tr(context, '下载/PhoneBridge')} · ${storage!['downloadFiles'] ?? storage!['files']} ${tr(context, '个文件')} · ${fileSize((storage!['downloadBytes'] ?? storage!['bytes']) as num? ?? 0)}',
-          onTap: busy ? null : () => perform('openFilesFolder'),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Divider(),
-        ),
-        SettingsRow(
-          key: const Key('clear-cache'),
-          icon: Icons.cleaning_services_outlined,
-          title: '清除缓存',
-          subtitle: storage == null
-              ? '更新安装包和临时文件'
-              : '${tr(context, '更新安装包和临时文件')} · ${fileSize(storage!['cacheBytes'] as num? ?? 0)}',
-          onTap: busy ? null : clearCache,
-        ),
-      ],
-    ),
-    const SizedBox(height: 28),
-    SurfaceGroup(
-      children: [
-        SettingsRow(
-          icon: Icons.translate_rounded,
-          title: '语言',
-          subtitle: switch (AppLanguage.of(context)?.preference) {
-            'zh' => '中文',
-            'en' => 'English',
-            _ => '跟随系统',
-          },
-          onTap: showLanguage,
-        ),
-      ],
-    ),
-    const SizedBox(height: 28),
-    sectionLabel('关于'),
-    const AppUpdateCard(),
-    const SizedBox(height: 16),
-    SurfaceGroup(
-      children: [
-        SettingsRow(
-          icon: Icons.open_in_new_rounded,
-          title: 'GitHub',
-          subtitle: '查看源码、下载与反馈',
-          onTap: () => perform('openProjectLink', {'destination': 'github'}),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Divider(),
-        ),
-        SettingsRow(
-          icon: Icons.language_rounded,
-          title: '官方网站',
-          subtitle: '了解 PhoneBridge 与安装方法',
-          onTap: () => perform('openProjectLink', {'destination': 'website'}),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Divider(),
-        ),
-        SettingsRow(
-          icon: Icons.privacy_tip_outlined,
-          title: '隐私与数据',
-          subtitle: '了解界面内容如何传输',
-          onTap: () => showInfo(
-            '隐私与数据',
-            'PhoneBridge 将允许应用的界面内容发送给配对电脑，不建立云端、不收集遥测、不保存聊天记录。\n\n连接的 AI 可能将内容发送给其模型服务商，请查看该客户端的数据设置。截图可能包含个人信息。\n\n手机会加密保存配对与授权。忘记电脑后，保存的授权会被删除。',
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Divider(),
-        ),
-        SettingsRow(
-          icon: Icons.code_rounded,
-          title: '开源许可',
-          subtitle: 'PhoneBridge · MIT License',
-          onTap: () => showLicensePage(
-            context: context,
-            applicationName: 'PhoneBridge',
-            applicationIcon: Image.asset(
-              'assets/brand/logo.png',
-              width: 64,
-              height: 64,
-            ),
-            applicationLegalese: 'MIT License',
-          ),
-        ),
-      ],
-    ),
-    const SizedBox(height: 28),
-    SurfaceGroup(
-      children: [
-        SettingsRow(
-          icon: Icons.history_rounded,
-          title: '操作日志',
-          subtitle: '按时间查看操作与文件传输记录',
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => OperationHistoryPage(computerName: computerName),
-            ),
-          ),
-        ),
-      ],
-    ),
-    const SizedBox(height: 28),
-    Center(child: Image.asset('assets/brand/logo.png', width: 64, height: 64)),
-    Center(
-      child: Text(
-        tr(context, 'PhoneBridge'),
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12, height: 2, color: Color(0xFF89919C)),
       ),
-    ),
-  ];
+      const SizedBox(height: 28),
+      sectionLabel('存储'),
+      SurfaceGroup(
+        children: [
+          settingRow(
+            SettingsRow(
+              key: const Key('open-files-folder'),
+              icon: Icons.folder_open_outlined,
+              title: '文件夹',
+              subtitle: storage == null
+                  ? '下载/PhoneBridge'
+                  : '${tr(context, '下载/PhoneBridge')} · ${storage!['downloadFiles'] ?? storage!['files']} ${tr(context, '个文件')} · ${fileSize((storage!['downloadBytes'] ?? storage!['bytes']) as num? ?? 0)}',
+              onTap: busy ? null : () => perform('openFilesFolder'),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Divider(),
+          ),
+          settingRow(
+            SettingsRow(
+              key: const Key('clear-cache'),
+              icon: Icons.cleaning_services_outlined,
+              title: '清除缓存',
+              subtitle: storage == null
+                  ? '更新安装包和临时文件'
+                  : '${tr(context, '更新安装包和临时文件')} · ${fileSize(storage!['cacheBytes'] as num? ?? 0)}',
+              onTap: busy ? null : clearCache,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 28),
+      SurfaceGroup(
+        children: [
+          settingRow(
+            SettingsRow(
+              icon: Icons.translate_rounded,
+              title: '语言',
+              subtitle: switch (AppLanguage.of(context)?.preference) {
+                'zh' => '中文',
+                'en' => 'English',
+                _ => '跟随系统',
+              },
+              onTap: showLanguage,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 28),
+      sectionLabel('关于'),
+      settingAnchor('应用更新', const AppUpdateCard()),
+      const SizedBox(height: 16),
+      SurfaceGroup(
+        children: [
+          settingRow(
+            SettingsRow(
+              icon: Icons.open_in_new_rounded,
+              title: 'GitHub',
+              subtitle: '查看源码、下载与反馈',
+              onTap: () =>
+                  perform('openProjectLink', {'destination': 'github'}),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Divider(),
+          ),
+          settingRow(
+            SettingsRow(
+              icon: Icons.language_rounded,
+              title: '官方网站',
+              subtitle: '了解 PhoneBridge 与安装方法',
+              onTap: () =>
+                  perform('openProjectLink', {'destination': 'website'}),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Divider(),
+          ),
+          settingRow(
+            SettingsRow(
+              icon: Icons.privacy_tip_outlined,
+              title: '隐私与数据',
+              subtitle: '了解界面内容如何传输',
+              onTap: () => showInfo(
+                '隐私与数据',
+                'PhoneBridge 将允许应用的界面内容发送给配对电脑，不建立云端、不收集遥测、不保存聊天记录。\n\n连接的 AI 可能将内容发送给其模型服务商，请查看该客户端的数据设置。截图可能包含个人信息。\n\n手机会加密保存配对与授权。忘记电脑后，保存的授权会被删除。',
+              ),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Divider(),
+          ),
+          settingRow(
+            SettingsRow(
+              icon: Icons.code_rounded,
+              title: '开源许可',
+              subtitle: 'PhoneBridge · MIT License',
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: 'PhoneBridge',
+                applicationIcon: Image.asset(
+                  'assets/brand/logo.png',
+                  width: 64,
+                  height: 64,
+                ),
+                applicationLegalese: 'MIT License',
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 28),
+      SurfaceGroup(
+        children: [
+          settingRow(
+            SettingsRow(
+              icon: Icons.history_rounded,
+              title: '操作日志',
+              subtitle: '按时间查看操作与文件传输记录',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      OperationHistoryPage(computerName: computerName),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 28),
+      Center(
+        child: Image.asset('assets/brand/logo.png', width: 64, height: 64),
+      ),
+      Center(
+        child: Text(
+          tr(context, 'PhoneBridge'),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, height: 2, color: Color(0xFF89919C)),
+        ),
+      ),
+    ];
+  }
 
   static const usbHelp =
-      '在手机「开发者选项」开启 USB 调试，插上数据线后，在系统弹窗中确认电脑指纹并勾选「始终允许」。电脑端 PhoneBridge 检测到手机后会发起配对，你在手机上核对并确认一次即可；之后插线会自动走 USB 连接，拔线后自动改用无线网络。\n\n电脑需要安装 Android platform-tools（adb）。PhoneBridge 只使用 adb 建立网络隧道和发送配对请求，不安装 App、不模拟点击，也无需开启「USB 调试（安全设置）」。\n\n撤销：在「开发者选项」点「撤销 USB 调试授权」或关闭 USB 调试；在「设置 → 已记住的电脑」删除电脑会同时删除配对。锁屏、PIN 和指纹始终由系统处理。';
+      '在手机「开发者选项」开启 USB 调试，插上数据线后，在系统弹窗中确认电脑指纹并勾选「始终允许」。电脑端 PhoneBridge 检测到手机后会发起配对，你在手机上核对并确认一次即可；之后插线会自动走 USB 连接，拔线后自动改用无线网络。\n\n电脑需要安装 Android platform-tools（adb）。PhoneBridge 只使用 adb 建立网络隧道和发送配对请求，不安装 App、不模拟点击，也无需开启「USB 调试（安全设置）」。\n\n撤销：在「开发者选项」点「撤销 USB 调试授权」或关闭 USB 调试；在「设置 → 设备」删除电脑会同时删除配对。锁屏、PIN 和指纹始终由系统处理。';
 
   static const desktopDownloadUrl = 'https://xn--8ovp9s.xn--m8txu.com/phonebridge/#downloads';
 
@@ -1529,10 +1651,21 @@ class _ConnectionPageState extends State<ConnectionPage> {
 
   Future<void> showComputer() async {
     var editing = false;
+    var query = '';
+    var stateFilter = -1;
+    const stateLabels = {
+      -1: '全部设备',
+      0: '正在控制',
+      1: '在线设备',
+      2: '正在连接',
+      3: '离线设备',
+    };
+    String? expandedId;
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 960),
       backgroundColor: Colors.white,
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, updateSheet) {
@@ -1550,256 +1683,290 @@ class _ConnectionPageState extends State<ConnectionPage> {
           }
 
           final disabled = editing || busy || startingDesktop;
+          final saved = computers;
+          int rank(Map<String, dynamic> computer) {
+            if (computer['controlling'] == true ||
+                computer['state'] == 'controlling') {
+              return 0;
+            }
+            if (computer['connected'] == true ||
+                computer['state'] == 'connected') {
+              return 1;
+            }
+            if (computer['connecting'] == true ||
+                computer['state'] == 'connecting') {
+              return 2;
+            }
+            return 3;
+          }
+
+          final ordered = [
+            for (var group = 0; group <= 3; group++)
+              ...saved.where((computer) => rank(computer) == group),
+          ];
+          final needle = query.trim().toLowerCase();
+          final filtered = ordered
+              .where((computer) {
+                final state = rank(computer);
+                return stateFilter == -1 ||
+                    (stateFilter == 1 ? state <= 1 : state == stateFilter);
+              })
+              .where(
+                (computer) => ['name', 'systemName', 'endpoint'].any(
+                  (field) => (computer[field]?.toString() ?? '')
+                      .toLowerCase()
+                      .contains(needle),
+                ),
+              )
+              .toList();
           return SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    tr(context, '已记住的电脑'),
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    '${status['connectedComputerCount'] ?? computers.where((c) => c['connected'] == true || c['state'] == 'connected').length} ${tr(context, '台电脑在线')}',
-                    key: const Key('connected-computer-count'),
-                  ),
-                  if ((status['controlOwnerName'] as String? ?? '').isNotEmpty)
-                    Text(
-                      '${tr(context, '当前控制方')} · ${status['controlOwnerName']}',
-                      key: const Key('control-owner'),
-                    ),
-                  if (waitingCount > 0)
-                    Text(
-                      waitingLabel,
-                      key: const Key('computer-sheet-waiting-count'),
-                      style: const TextStyle(color: muted, fontSize: 12),
-                    ),
-                  Text(
-                    tr(context, '空闲时任意电脑可直接使用；有人操作时自动排队。'),
-                    style: const TextStyle(color: muted, fontSize: 12),
-                  ),
-                  const SizedBox(height: 12),
-                  if (error != null) ...[
-                    Text(
-                      tr(context, error!),
-                      key: const Key('computer-sheet-error'),
-                      style: const TextStyle(color: Color(0xFFB13B31)),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  for (final computer in computers) ...[
-                    Material(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: Key('computer-${computer['id']}'),
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: disabled
-                            ? null
-                            : () {
-                                Navigator.pop(sheetContext);
-                                perform('selectComputer', {
-                                  'id': computer['id'],
-                                });
-                              },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+              ),
+              child: FractionallySizedBox(
+                heightFactor: .92,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tr(context, '设备'),
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      computer['name'] as String? ?? '',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.titleMedium,
-                                    ),
+                              Expanded(
+                                child: TextField(
+                                  key: const Key('device-search'),
+                                  onChanged: (value) =>
+                                      updateSheet(() => query = value),
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(Icons.search),
+                                    hintText: tr(context, '搜索设备'),
                                   ),
-                                  IconButton(
-                                    key: Key('rename-${computer['id']}'),
-                                    tooltip: tr(context, '修改名称'),
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              PopupMenuButton<int>(
+                                key: const Key('device-filter'),
+                                tooltip: tr(context, '筛选'),
+                                initialValue: stateFilter,
+                                onSelected: (value) =>
+                                    updateSheet(() => stateFilter = value),
+                                icon: Icon(
+                                  Icons.tune,
+                                  color: stateFilter == -1 ? muted : blue,
+                                ),
+                                itemBuilder: (context) => [
+                                  for (final item in stateLabels.entries)
+                                    CheckedPopupMenuItem(
+                                      value: item.key,
+                                      checked: stateFilter == item.key,
+                                      child: Text(tr(context, item.value)),
                                     ),
-                                    onPressed: disabled
-                                        ? null
-                                        : () => edit(
-                                            () => renameComputer(computer),
-                                          ),
-                                  ),
-                                  IconButton(
-                                    key: Key('forget-${computer['id']}'),
-                                    tooltip: tr(context, '删除电脑'),
-                                    color: const Color(0xFFB13B31),
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 20,
-                                    ),
-                                    onPressed: disabled
-                                        ? null
-                                        : () => edit(
-                                            () => forgetComputer(computer),
-                                          ),
-                                  ),
                                 ],
-                              ),
-                              if ((computer['systemName'] as String? ?? '')
-                                  .isNotEmpty)
-                                Text(
-                                  computer['systemName'] == 'Other'
-                                      ? tr(context, '其他系统')
-                                      : computer['systemName'] as String,
-                                  key: Key('computer-system-${computer['id']}'),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: muted,
-                                  ),
-                                ),
-                              Text(
-                                computer['endpoint'] as String? ?? '',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: muted,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${tr(context, switch (computer['state']) {
-                                  'controlling' => '正在控制',
-                                  'connected' => '已连接',
-                                  'connecting' => '正在连接',
-                                  'paused' => '连接已暂停',
-                                  _ => '已记住',
-                                })}${computer['active'] == true ? ' · ${tr(context, '当前电脑')}' : ''}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: muted,
-                                ),
-                              ),
-                              if (computer['controlling'] == true)
-                                Text(
-                                  tr(context, '正在控制'),
-                                  style: const TextStyle(
-                                    color: blue,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              if ((computer['lastError'] as String? ?? '')
-                                  .isNotEmpty)
-                                Text(
-                                  tr(context, '连接异常，请检查电脑服务或网络'),
-                                  style: const TextStyle(
-                                    color: Color(0xFFB13B31),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              Wrap(
-                                spacing: 8,
-                                children: [
-                                  // Protection guards against an AI disconnecting a computer.
-                                  // Resuming a trusted computer stays available to AI.
-                                  protectWhen(
-                                    computer['resumeAllowed'] == true,
-                                    'computer-resume',
-                                    TextButton(
-                                      key: Key('resume-${computer['id']}'),
-                                      onPressed: disabled || !enabled
-                                          ? null
-                                          : () => edit(
-                                              () => perform(
-                                                'setComputerResumeAllowed',
-                                                {
-                                                  'id': computer['id'],
-                                                  'enabled':
-                                                      computer['resumeAllowed'] !=
-                                                      true,
-                                                },
-                                              ),
-                                            ),
-                                      child: Text(
-                                        tr(
-                                          context,
-                                          computer['resumeAllowed'] == true
-                                              ? '暂停连接'
-                                              : '恢复连接',
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  TextButton(
-                                    key: Key('start-service-${computer['id']}'),
-                                    onPressed: disabled || !enabled
-                                        ? null
-                                        : () => edit(
-                                            () => perform(
-                                              'startDesktopService',
-                                              {'id': computer['id']},
-                                            ),
-                                          ),
-                                    child: Text(tr(context, '启动电脑服务')),
-                                  ),
-                                ],
-                              ),
-                              ProtectedControl(
-                                name: 'computer-actions',
-                                child: SwitchListTile(
-                                  key: Key('actions-${computer['id']}'),
-                                  contentPadding: EdgeInsets.zero,
-                                  title: Text(
-                                    tr(context, '允许操作'),
-                                    style: const TextStyle(fontSize: 14),
-                                  ),
-                                  value: computer['actionsEnabled'] == true,
-                                  onChanged: disabled
-                                      ? null
-                                      : (value) => edit(
-                                          () => perform('setActionsEnabled', {
-                                            'id': computer['id'],
-                                            'enabled': value,
-                                          }),
-                                        ),
-                                ),
                               ),
                             ],
                           ),
+                          if (stateFilter != -1)
+                            InputChip(
+                              label: Text(
+                                tr(context, stateLabels[stateFilter]!),
+                              ),
+                              onDeleted: () =>
+                                  updateSheet(() => stateFilter = -1),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              '${status['connectedComputerCount'] ?? computers.where((c) => c['connected'] == true || c['state'] == 'connected').length} ${tr(context, '台电脑在线')}',
+                              key: const Key('connected-computer-count'),
+                            ),
+                            if ((status['controlOwnerName'] as String? ?? '')
+                                .isNotEmpty)
+                              Text(
+                                '${tr(context, '当前控制方')} · ${status['controlOwnerName']}',
+                                key: const Key('control-owner'),
+                              ),
+                            if (waitingCount > 0)
+                              Text(
+                                waitingLabel,
+                                key: const Key('computer-sheet-waiting-count'),
+                                style: const TextStyle(
+                                  color: muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            Text(
+                              tr(context, '空闲时任意电脑可直接使用；有人操作时自动排队。'),
+                              style: const TextStyle(
+                                color: muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            if (error != null) ...[
+                              Text(
+                                tr(context, error!),
+                                key: const Key('computer-sheet-error'),
+                                style: const TextStyle(
+                                  color: Color(0xFFB13B31),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                const gap = 12.0;
+                                final minWidth =
+                                    148 *
+                                    MediaQuery.textScalerOf(context).scale(14) /
+                                    14;
+                                final columns =
+                                    ((constraints.maxWidth + gap) /
+                                            (minWidth + gap))
+                                        .floor()
+                                        .clamp(1, 5);
+                                final width =
+                                    (constraints.maxWidth -
+                                        (columns - 1) * gap) /
+                                    columns;
+                                return Wrap(
+                                  spacing: gap,
+                                  runSpacing: gap,
+                                  children: [
+                                    for (final computer in filtered)
+                                      SizedBox(
+                                        width: width,
+                                        child: DeviceCard(
+                                          computer: computer,
+                                          rank: rank(computer),
+                                          expanded:
+                                              expandedId == computer['id'],
+                                          onDetails: () => updateSheet(
+                                            () => expandedId =
+                                                expandedId == computer['id']
+                                                ? null
+                                                : computer['id'] as String,
+                                          ),
+                                          onSelect: disabled
+                                              ? null
+                                              : () {
+                                                  Navigator.pop(sheetContext);
+                                                  perform('selectComputer', {
+                                                    'id': computer['id'],
+                                                  });
+                                                },
+                                          onRename: disabled
+                                              ? null
+                                              : () => edit(
+                                                  () =>
+                                                      renameComputer(computer),
+                                                ),
+                                          onForget: disabled
+                                              ? null
+                                              : () => edit(
+                                                  () =>
+                                                      forgetComputer(computer),
+                                                ),
+                                          onResume: disabled || !enabled
+                                              ? null
+                                              : () => edit(
+                                                  () => perform(
+                                                    'setComputerResumeAllowed',
+                                                    {
+                                                      'id': computer['id'],
+                                                      'enabled':
+                                                          computer['resumeAllowed'] !=
+                                                          true,
+                                                    },
+                                                  ),
+                                                ),
+                                          onStart: disabled || !enabled
+                                              ? null
+                                              : () => edit(
+                                                  () => perform(
+                                                    'startDesktopService',
+                                                    {'id': computer['id']},
+                                                  ),
+                                                ),
+                                          onActions: disabled
+                                              ? null
+                                              : (value) => edit(
+                                                  () => perform(
+                                                    'setActionsEnabled',
+                                                    {
+                                                      'id': computer['id'],
+                                                      'enabled': value,
+                                                    },
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                            if (filtered.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 24,
+                                ),
+                                child: Text(
+                                  tr(
+                                    context,
+                                    saved.isEmpty ? '暂无设备' : '没有匹配的设备',
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 16),
+                            Text(
+                              tr(
+                                context,
+                                '连接信息和你的授权已加密保存在手机中。更新 App 或网络恢复后，无需重新扫码。',
+                              ),
+                              style: const TextStyle(
+                                color: muted,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                    const Divider(),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                      child: ProtectedControl(
+                        name: 'pair-another',
+                        child: FilledButton.icon(
+                          key: const Key('pair-another-computer'),
+                          onPressed: disabled
+                              ? null
+                              : () {
+                                  Navigator.pop(sheetContext);
+                                  pairAnotherComputer();
+                                },
+                          icon: const Icon(Icons.add_rounded, size: 20),
+                          label: Text(tr(context, '配对另一台电脑')),
+                        ),
+                      ),
+                    ),
                   ],
-                  if (computers.isEmpty) Text(tr(context, '暂无已记住的电脑')),
-                  const SizedBox(height: 16),
-                  Text(
-                    tr(context, '连接信息和你的授权已加密保存在手机中。更新 App 或网络恢复后，无需重新扫码。'),
-                    style: const TextStyle(
-                      height: 1.7,
-                      fontSize: 13,
-                      color: muted,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  ProtectedControl(
-                    name: 'pair-another',
-                    child: FilledButton.icon(
-                      key: const Key('pair-another-computer'),
-                      onPressed: disabled
-                          ? null
-                          : () {
-                              Navigator.pop(sheetContext);
-                              pairAnotherComputer();
-                            },
-                      icon: const Icon(Icons.add_rounded, size: 20),
-                      label: Text(tr(context, '配对另一台电脑')),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           );

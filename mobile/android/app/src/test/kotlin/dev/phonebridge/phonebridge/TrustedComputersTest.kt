@@ -5,6 +5,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrustedComputersTest {
+    @Test fun presenceKeySurvivesRestartWithPauseAndOriginalGrants() {
+        val original = pairing(actions = true, resume = false)
+        val bound = original.copy(presenceKey = "q".repeat(43))
+        val saved = TrustedComputers().remember(bound)
+        assertEquals(bound, TrustedComputers.decode(saved.encode()).active!!.pairing)
+        val request = RelayPresence.request(bound.presenceKey)
+        assertEquals("/v1/rooms/cd4dace729b9e96c4f9d4d295504d5296feafa39a1040498b945678578b3adf2/phone", request.url.encodedPath)
+        assertFalse(request.headers.toString().contains(original.token))
+    }
+    @Test fun fallbackRouteSurvivesRestartWithoutReplacingTheOriginalPairing() {
+        val route = "ws://100.64.1.9:8768/device"
+        val saved = TrustedComputers().remember(pairing().copy(tailnetEndpoint = route))
+        assertEquals(saved, TrustedComputers.decode(saved.encode()))
+        val json = JSONObject(saved.encode())
+        val old = json.getJSONArray("computers").getJSONObject(0)
+        old.remove("tailnetEndpoint")
+        assertEquals("", TrustedComputers.decode(json.toString()).active!!.pairing.tailnetEndpoint)
+        old.put("tailnetEndpoint", "ws://8.8.8.8:8768/device")
+        assertEquals("", TrustedComputers.decode(json.toString()).active!!.pairing.tailnetEndpoint)
+    }
     @Test fun explicitPairingRegistrationSurvivesEncryptionPayloadRoundTrip() {
         val original = TrustedComputers().remember(pairing())
         val json = org.json.JSONObject(original.encode())
@@ -172,16 +192,18 @@ class TrustedComputersTest {
         assertEquals(forgotten, TrustedComputers.decode(forgotten.encode()))
     }
 
-    @Test fun stopSurvivesRestartAndSelectingResumesOnlyThatComputer() {
+    @Test fun stopSurvivesRestartAndInspectingAnotherComputer() {
         val backend = MemoryPersistence(TrustedComputers().remember(pairing()).remember(pairing("b".repeat(32), false)))
         backend.markPaused()
         val loaded = TrustedComputerRepository(backend).list()
         assertFalse(loaded.active!!.pairing.resumeAllowed)
         assertFalse(loaded.entries.first().pairing.resumeAllowed)
         val selected = TrustedComputerRepository(backend).mutate { it.select(it.entries.first().id) }
-        assertTrue(selected.active!!.pairing.resumeAllowed)
+        assertEquals(loaded.entries.first().id, selected.activeId)
+        assertFalse(selected.active!!.pairing.resumeAllowed)
         assertFalse(selected.entries.last().pairing.resumeAllowed)
-        assertFalse(backend.paused)
+        assertTrue(backend.paused)
+        assertEquals(selected, TrustedComputerRepository(backend).list())
     }
 
     @Test fun failedSavePreservesEveryIdentityAndDurablyBlocksBootResume() {

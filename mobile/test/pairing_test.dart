@@ -20,6 +20,18 @@ void main() {
     expect(data.toString(), isNot(contains(token)));
   });
 
+  test('presence QR identifies both records and never fills the LAN pairing form', () {
+    const device = '2fb8463b-867e-432c-8182-e935a1a6654a';
+    const registration = '86f48871-0748-4825-b42f-5ec7936ef45a';
+    final key = 'q' * 43;
+    final code = 'phonebridge://presence?v=1&device=$device&registration=$registration&key=$key';
+    final presence = PairingData.parse(code) as PresencePairing;
+    expect([presence.device, presence.registration, presence.key], [device, registration, key]);
+    expect(presence.token, isEmpty);
+    expect(presence.toString(), isNot(contains(key)));
+    expect(() => PairingData.parse('$code&key=$key'), throwsFormatException);
+  });
+
   test('supports WSS and literal IPv6 endpoints', () {
     for (final endpoint in [
       'wss://bridge.example/device',

@@ -46,7 +46,8 @@ class TrustedComputerDiscovery {
     private fun localNetworks(): List<LocalNetwork> = try {
         val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces()).filter { it.isUp && !it.isLoopback }
         val physical = interfaces.filter { it.name.startsWith("wlan") || it.name.startsWith("eth") }
-        (physical.ifEmpty { interfaces }).flatMap { nic -> nic.interfaceAddresses.mapNotNull {
+        // Routed VPNs use the paired computer's exact endpoint. Never broadcast or scan a carrier network.
+        physical.flatMap { nic -> nic.interfaceAddresses.mapNotNull {
             val address = it.address as? Inet4Address ?: return@mapNotNull null
             if (!EndpointPolicy.isPrivateLiteral(address.hostAddress ?: "") || address.isLoopbackAddress) null
             else LocalNetwork(address, it.networkPrefixLength.toInt(), it.broadcast)

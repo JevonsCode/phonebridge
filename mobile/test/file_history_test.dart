@@ -7,6 +7,101 @@ import 'package:phonebridge/operation_history.dart';
 
 void main() {
   testWidgets(
+    'file search and combined source, system, and format filters use received metadata',
+    (tester) async {
+      final files = ValueNotifier<List<Map<String, dynamic>>>([
+        {
+          'id': 'one',
+          'name': 'cover.png',
+          'sourceName': 'JARVIS',
+          'deviceId': 'jarvis',
+          'system': 'Windows',
+          'mimeType': 'image/png',
+          'state': 'received',
+        },
+        {
+          'id': 'two',
+          'name': 'invoice.pdf',
+          'sourceName': 'JARVIS',
+          'deviceId': 'jarvis',
+          'system': 'Windows',
+          'mimeType': 'application/pdf',
+          'state': 'received',
+        },
+        {
+          'id': 'three',
+          'name': 'cover.jpg',
+          'sourceName': 'Studio',
+          'deviceId': 'studio',
+          'system': 'macOS',
+          'mimeType': 'image/jpeg',
+          'state': 'received',
+        },
+        {
+          'id': 'old',
+          'name': 'legacy.txt',
+          'sourceName': 'Old PC',
+          'state': 'received',
+        },
+      ]);
+      final calls = <String>[];
+      const channel = MethodChannel('dev.phonebridge/control');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if ({'fileThumbnail', 'filePreviewImage'}.contains(call.method) &&
+            call.arguments['id'] == 'one') {
+          return base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+          );
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      addTearDown(files.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FileInboxPage(
+            files: files,
+            onAction: (method, id) async => calls.add('$method:$id'),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('preview-one')),
+          matching: find.byType(Image),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('preview-one')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('received-image-viewer')), findsOneWidget);
+      expect(calls, isEmpty);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('file-filters')));
+      await tester.pumpAndSettle();
+      for (final name in ['JARVIS', 'Windows', 'Images']) {
+        await tester.tap(find.widgetWithText(ChoiceChip, name));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Apply filters'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('file-one')), findsOneWidget);
+      for (final id in ['two', 'three', 'old']) {
+        expect(find.byKey(Key('file-$id')), findsNothing);
+      }
+      await tester.enterText(find.byKey(const Key('file-search')), 'missing');
+      await tester.pump();
+      expect(find.text('No matching files'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('file-search')), 'jArv');
+      await tester.pump();
+      expect(find.byKey(const Key('file-one')), findsOneWidget);
+    },
+  );
+  testWidgets(
     'pending file requires explicit receipt before sharing, works with large text',
     (tester) async {
       tester.view.physicalSize = const Size(360, 900);
@@ -85,17 +180,25 @@ void main() {
       tester.getTopLeft(find.byKey(const Key('file-waiting'))).dy,
       lessThan(tester.getTopLeft(find.byKey(const Key('file-f0'))).dy),
     );
+    final listScroll = find.descendant(
+      of: find.byKey(const Key('file-inbox-list')),
+      matching: find.byType(Scrollable),
+    );
     final more = find.byKey(const Key('file-inbox-more'));
-    await tester.scrollUntilVisible(more, 300);
+    await tester.scrollUntilVisible(more, 300, scrollable: listScroll);
     expect(find.text('Show more (26)'), findsOneWidget);
     expect(find.byKey(const Key('file-f19')), findsNothing);
     await tester.tap(more);
     await tester.pump();
-    await tester.scrollUntilVisible(more, 300);
+    await tester.scrollUntilVisible(more, 300, scrollable: listScroll);
     expect(find.text('Show more (6)'), findsOneWidget);
     await tester.tap(more);
     await tester.pump();
-    await tester.scrollUntilVisible(find.byKey(const Key('file-f44')), 300);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('file-f44')),
+      300,
+      scrollable: listScroll,
+    );
     expect(more, findsNothing);
   });
   testWidgets('cleanup asks for an age and opens the shared folder', (

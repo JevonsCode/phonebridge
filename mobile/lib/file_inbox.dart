@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'app_language.dart';
 import 'design.dart';
 
@@ -10,6 +11,58 @@ typedef FileAction = Future<void> Function(String method, String id);
 
 bool _needsAnswer(Map<String, dynamic> file) =>
     file['state'] == 'pending' || file['state'] == 'receiving';
+
+String _kind(Map<String, dynamic> file) {
+  final mime = (file['mimeType'] as String? ?? '').toLowerCase();
+  final ext = (file['name'] as String? ?? '').split('.').last.toLowerCase();
+  if (mime.startsWith('image/') ||
+      {
+        'jpg',
+        'jpeg',
+        'png',
+        'gif',
+        'webp',
+        'heic',
+        'heif',
+        'bmp',
+        'avif',
+      }.contains(ext)) {
+    return '图片';
+  }
+  if (mime.startsWith('video/') ||
+      {'mp4', 'mkv', 'mov', 'webm'}.contains(ext)) {
+    return '视频';
+  }
+  if (mime.startsWith('audio/') ||
+      {'m4a', 'mp3', 'wav', 'flac', 'ogg'}.contains(ext)) {
+    return '音频';
+  }
+  if (mime.startsWith('text/') ||
+      mime == 'application/pdf' ||
+      {
+        'pdf',
+        'doc',
+        'docx',
+        'txt',
+        'md',
+        'xls',
+        'xlsx',
+        'ppt',
+        'pptx',
+        'csv',
+      }.contains(ext)) {
+    return '文档';
+  }
+  return '其他文件';
+}
+
+String _sourceKey(Map<String, dynamic> f) =>
+    (f['deviceId'] as String? ?? '').isNotEmpty
+    ? 'id:${f['deviceId']}'
+    : 'name:${f['sourceName'] ?? ''}';
+
+String _sourceType(Map<String, dynamic> f) =>
+    (f['system'] as String? ?? '').isEmpty ? '未知类型' : f['system'] as String;
 
 /// Home keeps one row; the list lives on its own page.
 class FileInboxEntry extends StatelessWidget {
@@ -84,6 +137,112 @@ class FileInboxPage extends StatefulWidget {
 class _FileInboxPageState extends State<FileInboxPage> {
   late int shown = widget.pageSize;
   final working = <String>{};
+
+  String query = '';
+  String? source, deviceType, kind;
+
+  Future<void> filters(List<Map<String, dynamic>> files) async {
+    final sources = <String, String>{};
+    for (final file in files) {
+      sources.putIfAbsent(
+        _sourceKey(file),
+        () => (file['sourceName'] as String? ?? '').isEmpty
+            ? tr(context, '未知设备')
+            : file['sourceName'] as String,
+      );
+    }
+    final labelCounts = <String, int>{};
+    for (final label in sources.values) {
+      labelCounts.update(label, (count) => count + 1, ifAbsent: () => 1);
+    }
+    sources.updateAll((key, label) {
+      if (labelCounts[label] == 1) return label;
+      final suffix = key.startsWith('id:')
+          ? key.substring(3)
+          : tr(context, '未知设备');
+      return '$label · ${suffix.length > 6 ? suffix.substring(suffix.length - 6) : suffix}';
+    });
+    final types = {
+      for (final f in files) _sourceType(f): tr(context, _sourceType(f)),
+    };
+    final kinds = {for (final f in files) _kind(f): tr(context, _kind(f))};
+    String? selectedSource = source,
+        selectedType = deviceType,
+        selectedKind = kind;
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (context, update) {
+          Widget choices(
+            String label,
+            Map<String, String> values,
+            String? selected,
+            ValueChanged<String?> changed,
+          ) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr(context, label),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  ChoiceChip(
+                    label: Text(tr(context, '全部')),
+                    selected: selected == null,
+                    onSelected: (_) => update(() => changed(null)),
+                  ),
+                  for (final item in values.entries)
+                    ChoiceChip(
+                      label: Text(item.value),
+                      selected: selected == item.key,
+                      onSelected: (_) => update(
+                        () => changed(selected == item.key ? null : item.key),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+          );
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  choices(
+                    '来源设备',
+                    sources,
+                    selectedSource,
+                    (v) => selectedSource = v,
+                  ),
+                  choices('设备类型', types, selectedType, (v) => selectedType = v),
+                  choices('文件类型', kinds, selectedKind, (v) => selectedKind = v),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(sheet, true),
+                    child: Text(tr(context, '应用筛选')),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (applied != true || !mounted) return;
+    setState(() {
+      source = selectedSource;
+      deviceType = selectedType;
+      kind = selectedKind;
+      shown = widget.pageSize;
+    });
+  }
 
   Future<void> cleanup() async {
     final days = await showModalBottomSheet<int>(
@@ -177,11 +336,31 @@ class _FileInboxPageState extends State<FileInboxPage> {
         valueListenable: widget.files,
         builder: (context, files, _) {
           // Files waiting for an answer come first; the rest stay newest first.
-          final ordered = [
-            ...files.where(_needsAnswer),
-            ...files.where((f) => !_needsAnswer(f)),
-          ];
-          if (ordered.isEmpty) {
+          final needle = query.trim().toLowerCase();
+          final ordered =
+              [
+                    ...files.where(_needsAnswer),
+                    ...files.where((f) => !_needsAnswer(f)),
+                  ]
+                  .where(
+                    (file) =>
+                        (source == null || source == _sourceKey(file)) &&
+                        (deviceType == null ||
+                            deviceType == _sourceType(file)) &&
+                        (kind == null || kind == _kind(file)) &&
+                        [
+                          file['name'],
+                          file['sourceName'],
+                          _sourceType(file),
+                          tr(context, _kind(file)),
+                        ].any(
+                          (value) => (value?.toString() ?? '')
+                              .toLowerCase()
+                              .contains(needle),
+                        ),
+                  )
+                  .toList();
+          if (files.isEmpty) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(32),
@@ -199,39 +378,129 @@ class _FileInboxPageState extends State<FileInboxPage> {
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
-              child: ListView.builder(
-                key: const Key('file-inbox-list'),
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                itemCount: visible.length + 2,
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                      child: Text(
-                        tr(context, '图片和视频可保存到相册，其他文件保存在下载/PhoneBridge。'),
-                        style: const TextStyle(fontSize: 12, color: muted),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 12, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const Key('file-search'),
+                            onChanged: (v) => setState(() {
+                              query = v;
+                              shown = widget.pageSize;
+                            }),
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search),
+                              hintText: tr(context, '搜索文件或设备'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filledTonal(
+                          key: const Key('file-filters'),
+                          tooltip: tr(context, '筛选'),
+                          isSelected:
+                              source != null ||
+                              deviceType != null ||
+                              kind != null,
+                          onPressed: () => filters(files),
+                          icon: const Icon(Icons.tune),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (source != null || deviceType != null || kind != null)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          if (source != null)
+                            InputChip(
+                              label: Text(
+                                files
+                                            .where(
+                                              (f) => _sourceKey(f) == source,
+                                            )
+                                            .firstOrNull?['sourceName']
+                                        as String? ??
+                                    tr(context, '未知设备'),
+                              ),
+                              onDeleted: () => setState(() {
+                                source = null;
+                                shown = widget.pageSize;
+                              }),
+                            ),
+                          if (deviceType != null)
+                            InputChip(
+                              label: Text(tr(context, deviceType!)),
+                              onDeleted: () => setState(() {
+                                deviceType = null;
+                                shown = widget.pageSize;
+                              }),
+                            ),
+                          if (kind != null)
+                            InputChip(
+                              label: Text(tr(context, kind!)),
+                              onDeleted: () => setState(() {
+                                kind = null;
+                                shown = widget.pageSize;
+                              }),
+                            ),
+                        ],
                       ),
-                    );
-                  }
-                  if (index == visible.length + 1) {
-                    if (remaining <= 0) return const SizedBox.shrink();
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: TextButton(
-                        key: const Key('file-inbox-more'),
-                        onPressed: () =>
-                            setState(() => shown += widget.pageSize),
-                        child: Text('${tr(context, '显示更多')} ($remaining)'),
+                    ),
+                  if (ordered.isEmpty)
+                    Expanded(child: Center(child: Text(tr(context, '没有匹配的文件'))))
+                  else
+                    Expanded(
+                      child: ListView.builder(
+                        key: const Key('file-inbox-list'),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                        itemCount: visible.length + 2,
+                        itemBuilder: (context, index) {
+                          if (index == 0) {
+                            return Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                              child: Text(
+                                tr(
+                                  context,
+                                  '图片和视频可保存到相册，其他文件保存在下载/PhoneBridge。',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: muted,
+                                ),
+                              ),
+                            );
+                          }
+                          if (index == visible.length + 1) {
+                            if (remaining <= 0) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: TextButton(
+                                key: const Key('file-inbox-more'),
+                                onPressed: () =>
+                                    setState(() => shown += widget.pageSize),
+                                child: Text(
+                                  '${tr(context, '显示更多')} ($remaining)',
+                                ),
+                              ),
+                            );
+                          }
+                          final file = visible[index - 1];
+                          return FileRow(
+                            file: file,
+                            busy: working.contains(file['id']),
+                            onAction: act,
+                          );
+                        },
                       ),
-                    );
-                  }
-                  final file = visible[index - 1];
-                  return FileRow(
-                    file: file,
-                    busy: working.contains(file['id']),
-                    onAction: act,
-                  );
-                },
+                    ),
+                ],
               ),
             ),
           );
@@ -252,28 +521,49 @@ class FileRow extends StatelessWidget {
   final bool busy;
   final FileAction onAction;
 
-  static IconData iconFor(String name) {
-    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
-    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'].contains(ext)) {
-      return Icons.image_outlined;
+  void viewFile(BuildContext context, String id, String name) {
+    if (_kind(file) != '图片') {
+      onAction('openFilePreview', id);
+      return;
     }
-    if (['mp4', 'mov', 'mkv', 'webm'].contains(ext)) {
-      return Icons.movie_outlined;
-    }
-    if ([
-      'pdf',
-      'doc',
-      'docx',
-      'txt',
-      'md',
-      'xls',
-      'xlsx',
-      'ppt',
-      'pptx',
-    ].contains(ext)) {
-      return Icons.description_outlined;
-    }
-    return Icons.insert_drive_file_outlined;
+    final image = const MethodChannel(
+      'dev.phonebridge/control',
+    ).invokeMethod<Uint8List>('filePreviewImage', {'id': id});
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          appBar: AppBar(
+            title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          body: SafeArea(
+            child: FutureBuilder<Uint8List?>(
+              future: image,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final bytes = snapshot.data;
+                if (bytes == null || bytes.isEmpty) {
+                  return Center(child: Text(tr(context, '无法预览此图片')));
+                }
+                return InteractiveViewer(
+                  key: const Key('received-image-viewer'),
+                  maxScale: 6,
+                  child: SizedBox.expand(
+                    child: Image.memory(
+                      bytes,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) =>
+                          Center(child: Text(tr(context, '无法预览此图片'))),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -282,6 +572,10 @@ class FileRow extends StatelessWidget {
     final state = file['state'] as String?;
     final name = file['name'] as String? ?? '';
     final error = file['error'] as String? ?? '';
+    final VoidCallback? openPreview =
+        state == 'received' && !busy && _canOpen(file)
+        ? () => viewFile(context, id, name)
+        : null;
     final stateText = tr(context, switch (state) {
       'pending' => file['autoReceiveEnabled'] == true ? '等待自动接收' : '等待你接收',
       'receiving' => '正在接收并校验…',
@@ -317,38 +611,57 @@ class FileRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0F3F8),
+              Semantics(
+                label: openPreview != null
+                    ? '${tr(context, '预览文件')} · $name'
+                    : null,
+                child: InkWell(
+                  key: Key('preview-$id'),
+                  onTap: openPreview,
                   borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    clipBehavior: Clip.antiAlias,
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0F3F8),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: _FileThumbnail(
+                      key: ValueKey((id, state, file['time'])),
+                      id: id,
+                      kind: _kind(file),
+                      received: state == 'received',
+                    ),
+                  ),
                 ),
-                child: Icon(iconFor(name), size: 20, color: muted),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ink,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
+                child: InkWell(
+                  onTap: openPreview,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: ink,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      details,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: muted),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        details,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: muted),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               ...actions(context, id, state),
@@ -434,5 +747,61 @@ class FileRow extends StatelessWidget {
         ],
       ),
     ];
+  }
+}
+
+bool _canOpen(Map<String, dynamic> file) {
+  if (file['canPreview'] is bool) return file['canPreview'] as bool;
+  final mime = file['mimeType'] as String? ?? '';
+  return ['image/', 'video/', 'audio/', 'text/'].any(mime.startsWith) ||
+      mime == 'application/pdf';
+}
+
+class _FileThumbnail extends StatefulWidget {
+  const _FileThumbnail({
+    super.key,
+    required this.id,
+    required this.kind,
+    required this.received,
+  });
+  final String id, kind;
+  final bool received;
+  @override
+  State<_FileThumbnail> createState() => _FileThumbnailState();
+}
+
+class _FileThumbnailState extends State<_FileThumbnail> {
+  late final Future<Uint8List?>? thumb =
+      widget.received && {'图片', '视频', '文档'}.contains(widget.kind)
+      ? const MethodChannel(
+          'dev.phonebridge/control',
+        ).invokeMethod<Uint8List>('fileThumbnail', {'id': widget.id})
+      : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Icon(
+      switch (widget.kind) {
+        '图片' => Icons.image_outlined,
+        '视频' => Icons.movie_outlined,
+        '音频' => Icons.audiotrack,
+        '文档' => Icons.description_outlined,
+        _ => Icons.insert_drive_file_outlined,
+      },
+      size: 22,
+      color: muted,
+    );
+    return FutureBuilder<Uint8List?>(
+      future: thumb,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        if (bytes == null || bytes.isEmpty) return icon;
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => icon,
+        );
+      },
+    );
   }
 }

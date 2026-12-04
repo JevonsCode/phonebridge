@@ -188,6 +188,84 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('control holder ranks above an online computer without changing selection', (tester) async {
+    entries.first.addAll({'state': 'connected', 'connected': true});
+    entries.last.addAll({'state': 'controlling', 'connected': true, 'controlling': true});
+    await open(tester);
+    final firstCard = tester.getTopLeft(find.byKey(const Key('computer-second')));
+    final nextCard = tester.getTopLeft(find.byKey(const Key('computer-first')));
+    expect(firstCard.dy < nextCard.dy || (firstCard.dy == nextCard.dy && firstCard.dx < nextCard.dx), isTrue);
+    expect(active, 'first');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'phone uses two spaced device cards, searchable by name, with pairing pinned',
+    (tester) async {
+      tester.view.physicalSize = const Size(393, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      for (var i = 0; i < 12; i++) {
+        entries.add({
+          'id': 'pc-$i',
+          'name': 'Studio $i',
+          'systemName': 'Linux',
+        });
+      }
+      await open(tester);
+      final first = tester.getRect(
+        find.byKey(const Key('computer-card-first')),
+      );
+      final second = tester.getRect(
+        find.byKey(const Key('computer-card-second')),
+      );
+      expect(first.top, second.top);
+      expect(second.left - first.right, greaterThanOrEqualTo(10));
+      final footer = find.byKey(const Key('pair-another-computer'));
+      final before = tester.getRect(footer);
+      await tester.drag(
+        find.byKey(const Key('computer-first')),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(footer), before);
+      expect(footer.hitTestable(), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('device-search')),
+        'Studio 11',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('computer-pc-11')), findsOneWidget);
+      expect(find.byKey(const Key('computer-first')), findsNothing);
+      await tester.tap(find.byKey(const Key('device-filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('在线设备'));
+      await tester.pumpAndSettle();
+      expect(find.text('没有匹配的设备'), findsOneWidget);
+      expect(active, 'first');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('settings search opens the matching live setting', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const PhoneBridgeApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('nav-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-search')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '清除');
+    await tester.pumpAndSettle();
+    expect(find.text('清除缓存'), findsOneWidget);
+    expect(find.text('语言'), findsNothing);
+    await tester.tap(find.text('清除缓存'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('clear-cache')).hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   Future<void> fillNewPairing(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('manual-pairing')));
     await tester.pumpAndSettle();
@@ -216,8 +294,8 @@ void main() {
       entries[0]['systemName'] = 'macOS';
       entries[1]['systemName'] = 'Windows';
       await open(tester);
-      expect(find.text('macOS'), findsOneWidget);
-      expect(find.text('Windows'), findsOneWidget);
+      expect(find.textContaining('macOS'), findsOneWidget);
+      expect(find.textContaining('Windows'), findsOneWidget);
       expect(find.text('空闲时任意电脑可直接使用；有人操作时自动排队。'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
@@ -722,7 +800,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(entries.first['name'] as String));
       await tester.pumpAndSettle();
-      expect(find.text('Saved computers'), findsOneWidget);
+      expect(find.text('Devices'), findsOneWidget);
       expect(find.text('Pair another computer'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -741,6 +819,8 @@ void main() {
       await open(tester);
       expect(find.text('2 台电脑在线'), findsOneWidget);
       expect(find.text('当前控制方 · 工作电脑'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('details-second')));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('resume-second')));
       await tester.tap(find.byKey(const Key('resume-second')));
       await tester.pumpAndSettle();

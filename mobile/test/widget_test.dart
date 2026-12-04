@@ -566,9 +566,9 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('nav-settings')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('已记住的电脑'));
+      await tester.ensureVisible(find.text('设备'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('已记住的电脑'));
+      await tester.tap(find.text('设备'));
       await tester.pumpAndSettle();
       final forget = find.byKey(const Key('forget-saved'));
       await tester.ensureVisible(forget);

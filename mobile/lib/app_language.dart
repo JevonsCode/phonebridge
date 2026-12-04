@@ -140,6 +140,7 @@ const _errors = <String, String>{
   'BUSY': '操作正在进行，请稍候',
   'NO_SESSION': '连接已结束，请先连接电脑',
   'READ_ONLY': '请在手机上开启允许操作',
+  'NO_FILE_VIEWER': '手机上没有可预览此文件的应用',
   'INVALID_ARGUMENT': '连接设置无效，请检查后重试',
   'PAIRING_STORAGE_FAILED': '无法安全保存配对，请重新配对',
   'UPDATE_CHECK_FAILED': '无法检查版本，请检查网络后重试',
@@ -156,6 +157,35 @@ const _errors = <String, String>{
 };
 
 const _english = <String, String>{
+  '设备': 'Devices',
+  '全部设备': 'All devices',
+  '在线设备': 'Online devices',
+  '离线设备': 'Offline devices',
+  '连接设置': 'Connection settings',
+  '无法预览此图片': 'Could not preview this image.',
+  '预览文件': 'Preview file',
+  '搜索设备': 'Search devices',
+  '暂无设备': 'No devices',
+  '没有匹配的设备': 'No matching devices',
+  '搜索设置': 'Search settings',
+  '没有匹配的设置项': 'No matching settings',
+  '图片': 'Images',
+  '视频': 'Videos',
+  '音频': 'Audio',
+  '文档': 'Documents',
+  '其他文件': 'Other files',
+  '来源设备': 'Source device',
+  '设备类型': 'Device type',
+  '未知类型': 'Unknown type',
+  '未知设备': 'Unknown device',
+  '文件类型': 'File type',
+  '应用筛选': 'Apply filters',
+  '全部': 'All',
+  '搜索文件或设备': 'Search files or devices',
+  '筛选': 'Filter',
+  '清除筛选': 'Clear filters',
+  '没有匹配的文件': 'No matching files',
+  '手机上没有可预览此文件的应用': 'No app on this phone can preview this file.',
   '等待控制': 'Waiting for control',
   '正在使用手机，AI 等待空闲': 'Phone in use. AI is waiting',
   '保持屏幕常亮': 'Keep screen awake',
@@ -364,6 +394,8 @@ const _english = <String, String>{
   '设置': 'Settings',
   '连接': 'Connection',
   '暂停连接': 'Pause connection',
+  '禁止所有设备控制': 'Block control from all devices',
+  '已通过 Tailscale 连接': 'Connected via Tailscale',
   '连接电脑': 'Connect computer',
   '连接，一次就好': 'Pair once. Stay connected.',
   '首次扫描电脑端的配对码。记住电脑后，更新 App 或网络恢复时会自动重连。\n\n保持手机解锁，电脑端服务运行即可。你可以随时暂停连接。':
@@ -502,6 +534,9 @@ const _english = <String, String>{
   '返回手动填写': 'Back to manual setup',
   '手机与电脑已连接': 'Phone connected to computer',
   '手机等待连接电脑': 'Phone waiting to connect to computer',
+  '已绑定这对设备的公网在线验证': 'Internet reachability linked for this pair',
+  '无法绑定，请核对电脑上的设备名称和配对码': 'Check the device name and pairing code on the computer',
+  '已通过 Cloudflare 验证电脑在线，正在等待控制连接。': 'Computer verified online via Cloudflare. Waiting for a control connection.',
   '无法接收更新状态，请重试': 'Could not receive update status. Retry.',
   '无法读取更新状态，请重试': 'Could not read update status. Retry.',
   '应用更新仅在 Android 上可用': 'App updates are available on Android',
@@ -595,8 +630,8 @@ const _english = <String, String>{
       'USB computer detected',
   '插上数据线，在电脑端完成 USB 调试授权':
       'Plug in a cable and authorize USB debugging for your computer',
-  '在手机「开发者选项」开启 USB 调试，插上数据线后，在系统弹窗中确认电脑指纹并勾选「始终允许」。电脑端 PhoneBridge 检测到手机后会发起配对，你在手机上核对并确认一次即可；之后插线会自动走 USB 连接，拔线后自动改用无线网络。\n\n电脑需要安装 Android platform-tools（adb）。PhoneBridge 只使用 adb 建立网络隧道和发送配对请求，不安装 App、不模拟点击，也无需开启「USB 调试（安全设置）」。\n\n撤销：在「开发者选项」点「撤销 USB 调试授权」或关闭 USB 调试；在「设置 → 已记住的电脑」删除电脑会同时删除配对。锁屏、PIN 和指纹始终由系统处理。':
-      'Turn on USB debugging in Developer options, plug in the cable, confirm the computer fingerprint in the system dialog and tick "Always allow". When the desktop PhoneBridge detects the phone it starts pairing; check and confirm once on the phone. Afterwards, plugging in connects over USB automatically, and unplugging falls back to the wireless network.\n\nThe computer needs Android platform-tools (adb). PhoneBridge only uses adb for a network tunnel and the pairing request. It does not install apps or inject taps, and does not need "USB debugging (Security settings)".\n\nTo revoke, tap "Revoke USB debugging authorizations" or turn off USB debugging in Developer options. Deleting the computer in Settings → Saved computers also deletes its pairing. The lock screen, PIN and fingerprint are always handled by the system.',
+  '在手机「开发者选项」开启 USB 调试，插上数据线后，在系统弹窗中确认电脑指纹并勾选「始终允许」。电脑端 PhoneBridge 检测到手机后会发起配对，你在手机上核对并确认一次即可；之后插线会自动走 USB 连接，拔线后自动改用无线网络。\n\n电脑需要安装 Android platform-tools（adb）。PhoneBridge 只使用 adb 建立网络隧道和发送配对请求，不安装 App、不模拟点击，也无需开启「USB 调试（安全设置）」。\n\n撤销：在「开发者选项」点「撤销 USB 调试授权」或关闭 USB 调试；在「设置 → 设备」删除电脑会同时删除配对。锁屏、PIN 和指纹始终由系统处理。':
+      'Turn on USB debugging in Developer options, plug in the cable, confirm the computer fingerprint in the system dialog and tick "Always allow". When the desktop PhoneBridge detects the phone it starts pairing; check and confirm once on the phone. Afterwards, plugging in connects over USB automatically, and unplugging falls back to the wireless network.\n\nThe computer needs Android platform-tools (adb). PhoneBridge only uses adb for a network tunnel and the pairing request. It does not install apps or inject taps, and does not need "USB debugging (Security settings)".\n\nTo revoke, tap "Revoke USB debugging authorizations" or turn off USB debugging in Developer options. Deleting the computer in Settings → Devices also deletes its pairing. The lock screen, PIN and fingerprint are always handled by the system.',
 };
 const _chineseNative = <String, String>{
   'Accessibility was interrupted.': '无障碍服务已中断，正在尝试恢复连接',
