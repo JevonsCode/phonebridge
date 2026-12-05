@@ -1,8 +1,16 @@
 # PhoneBridge
 
+简体中文 · [English](README.en.md)
+
 让现有 AI 助手通过你授权的安卓应用，看界面、点击、滑动和输入。
 
 [官方网站](https://xn--8ovp9s.xn--m8txu.com/phonebridge/) · [English website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.9.3/phonebridge-0.9.3-windows-setup.exe) · [下载 Mac 客户端](https://xn--8ovp9s.xn--m8txu.com/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.10.0/phonebridge-0.10.0-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
+
+[安卓版 0.10.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.10.0) 支持直接覆盖升级，保留已配对的电脑、应用授权和收件记录。
+
+- 打开「设备」，可按名称搜索或按连接状态筛选。已连接的电脑排在前面，配对新电脑的入口固定在底部。
+- 在「来自电脑的文件」里可按来源设备、设备系统和文件类型组合筛选。图片显示缩略图，点开即可预览。
+- 在「设置」右上角点搜索，输入关键词即可跳到对应设置。此版也修复了部分小米手机打开键盘或输入搜索词时的卡顿。
 
 [桌面版 0.9.3](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.9.3) 可在「调用记录」中按设备、操作、结果和时间筛选，翻页查看调用耗时与控制时长。「设置」中可检查桌面更新。Mac 和 Windows 共用桌面版本号，安卓端独立更新。
 
@@ -38,7 +46,7 @@ PhoneBridge MCP → 本机 Hub ← 经过配对的 Android 手机
 
 ### 手动使用手机时
 
-检测到本机触摸、点击、滚动或输入后，AI 暂停并等待。最后一次可识别的操作结束约 10 秒后，原任务先恢复，其他任务继续按顺序等待。AI 应使用原任务句柄等待，并重新观察界面再操作。其他应用上报的交互事件因应用、系统而异，静止阅读也可能无法识别；要持续自用，可在手机首页点「暂停连接」。
+检测到本机触摸、点击、滚动或输入后，AI 暂停并等待。最后一次可识别的操作结束约 10 秒后，原任务先恢复，其他任务继续按顺序等待。AI 应使用原任务句柄等待，并重新观察界面再操作。其他应用上报的交互事件因应用、系统而异，静止阅读也可能无法识别；要持续自用，可在手机首页点「禁止所有设备控制」。
 
 ### 0.7.0：多设备与 AI 控制排队
 
@@ -53,7 +61,7 @@ AI 应先申请控制，等待获准后将返回的任务句柄传给观察、�
 ### 0.9.0：USB 快连、实时通知与分享流程
 
 - **USB 快连**：在手机「开发者选项」开启 USB 调试，插线后在系统弹窗中允许这台电脑（建议勾选「始终允许」）。电脑装有 Android platform-tools（adb）时，PhoneBridge 会在手机上打开已填好的配对页，机主核对后点「确认连接」即可，无需扫码。之后插线自动走 USB，拔线后自动改用无线网络；空闲时插线会把无线连接切到 USB，正在执行的 AI 任务不会被打断。adb 只用于 `adb reverse` 网络隧道和两个只有 adb shell 能发送的请求，不安装应用、不模拟点击，也不需要「USB 调试（安全设置）」。没有 adb 时扫码配对照常可用。
-- **撤销与换电脑**：在「开发者选项」点「撤销 USB 调试授权」或关闭 USB 调试即可撤回 USB 通道；在「设置 → 已记住的电脑」删除电脑会删除配对。插到另一台电脑时会作为新电脑单独配对。锁屏、PIN、指纹和 USB 调试授权始终由系统和机主处理，PhoneBridge 不会绕过。
+- **撤销与换电脑**：在「开发者选项」点「撤销 USB 调试授权」或关闭 USB 调试即可撤回 USB 通道；在「设置 → 设备」删除电脑会删除配对。插到另一台电脑时会作为新电脑单独配对。锁屏、PIN、指纹和 USB 调试授权始终由系统和机主处理，PhoneBridge 不会绕过。
 - **实时通知**：AI 正在控制、任务排队或你正在用手机让 AI 暂停时，连接通知会请求 Android 的「实时更新」（Live Updates）显示，并显示控制方、排队数量和控制时长。实测小米 HyperOS 3（Android 16）会把它显示为超级岛；系统不支持或你关闭了实时更新时，显示为普通常驻通知。空闲连接只显示普通通知，相同内容不再反复刷新。
 - **控制提示**：AI 控制手机期间，屏幕四周显示光效，你自己用手机时自动隐藏。可在「设置 → AI 控制提示」选择赛博光效（默认）、蓝色边框或不显示。光效不拦截点击，截图时会先隐藏，不会出现在 AI 看到的图片里。
 - **插线时电脑还没装 PhoneBridge**：手机检测到已连接电脑、但 20 秒内没有收到电脑端 PhoneBridge 的 USB 信号时，首页会提示在电脑浏览器打开官网下载页，并可复制网址。网页按 Mac 或 Windows 推荐安装包，其他系统会说明暂无安装包。手机无法通过 USB 识别电脑系统，也不能替电脑安装软件。
@@ -110,7 +118,7 @@ npm start -- --allow-lan --pairing-qr --remember-pairing
 
 二维码包含配对密钥，请勿分享。配对页面仅监听电脑本机、禁止缓存，电脑端服务运行期间一直显示，不再自动过期。保留身份时，保存过的二维码在 Hub 重启后仍有效，直到你更换密钥。无障碍服务仍需机主手动开启。控制与截图走 App，无需开启“USB 调试（安全设置）”或选择调试应用。
 
-手机使用 Android Keystore 加密保存可信电脑和授权，更新/重启后恢复连接；网络恢复时自动重连，不重放旧指令。首页集中显示连接状态与操作开关；点击“暂停连接”会保持停止，之后点“继续连接”即可恢复，无需扫码。在“设置 → 已记住的电脑”中点击目标电脑旁的删除按钮并确认，才会删除该电脑的配对。读取/截图超时会自动重连；修改操作超时、协议或授权异常会暂停自动恢复，需本地恢复并重新观察。
+手机使用 Android Keystore 加密保存可信电脑和授权，更新/重启后恢复连接；网络恢复时自动重连，不重放旧指令。首页集中显示连接状态与操作开关；点击「禁止所有设备控制」会断开所有电脑，手动恢复后沿用原配对。在“设置 → 设备”中点击目标电脑旁的删除按钮并确认，才会删除该电脑的配对。读取/截图超时会自动重连；修改操作超时、协议或授权异常会暂停自动恢复，需本地恢复并重新观察。
 
 电脑的 `--remember-pairing` 将身份保存在当前用户的 `~/.phonebridge/pairing.json`：Windows 使用当前用户 DPAPI 加密，macOS/Linux 使用仅当前用户可读的文件（0600）。MCP 默认读取同一份身份，因此无需在配置中复制密钥。可用 `PHONEBRIDGE_CREDENTIAL_FILE` 指定同一私有路径。不要把此文件放入仓库或共享目录。电脑地址、端口和身份需保持稳定；更换密钥或手机清除数据/卸载后需要重新配对。
 
@@ -232,10 +240,6 @@ PhoneBridge 没有账号系统、遥测、内置云端或聊天历史收集；�
 ## 官方网站
 
 官网源码在 [`website/dist`](website/dist)，使用无需构建的 HTML、CSS 与 JavaScript。可用任意静态服务器预览；字体为 Noto Sans SC 的页面字符子集，许可见同目录 `OFL.txt`。正式 App 的“设置 → 关于”提供 GitHub 和官网入口。无障碍测试页面仅保留在 `mobile/test/support`，不包含在正式 App 中。
-
-## English overview
-
-PhoneBridge is an owner-controlled Android accessibility bridge for existing MCP AI clients. The Flutter app manages consent and connection; Kotlin executes bounded accessibility operations; a local Node hub connects an authenticated phone to an MCP stdio adapter. Android 11+ and Node 22+ are required. Start read-only, explicitly enable actions on the phone, and stop the session at any time. No model API keys, cloud relay, telemetry, root or private chat-database access are built in. The Android preview uses debug-signed APKs; see the verification matrix before relying on device compatibility.
 
 ## Official references
 
