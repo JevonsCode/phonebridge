@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "versionName": "0.10.0",
-  "versionCode": 4035,
-  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.10.0/phonebridge-0.10.0-arm64.apk",
-  "sha256": "fa2f3adcc40dac26a70ccb0e201b976e89474e0f251219c8270c040d1342d712",
-  "size": 38677596,
-  "notes": "安卓版 0.10.0 已可覆盖升级，保留已有配对、应用授权和收件记录。\n\n- 「设备」改为自适应卡片，支持搜索和连接状态筛选。正在使用的电脑排在前面，配对入口固定在底部。\n- 「来自电脑的文件」支持缩略图、应用内图片预览，以及按来源设备、设备系统和文件类型组合筛选。\n- 设置页新增搜索，可直接定位到对应的设置项。\n- 修复部分小米设备在打开输入法、输入搜索词时可能出现的界面卡顿。\n\n安装包适用于 ARM64 安卓手机，versionCode 为 4035。"
+  "versionName": "0.11.0",
+  "versionCode": 4036,
+  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.11.0/phonebridge-0.11.0-arm64.apk",
+  "sha256": "c227e0ad4502aef8df25ac1b107381d483d3a2c81ef5a8da73c0ace0f32a4dbb",
+  "size": 39020484,
+  "notes": "Android 0.11.0 新增可选的自建加密中继，改善断网、切换网络和临时 TLS 断流后的自动重连。手机和电脑都能访问同一 WSS 入口时，可通过 Wi-Fi 或移动数据连接，无需 USB 或 ADB。使用中继请同时升级桌面端。已在安卓模拟器上验证从 0.10.0 覆盖安装。"
 }
