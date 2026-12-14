@@ -16,6 +16,10 @@
 - Stop blocks future commands; Android may finish a gesture already dispatched before Stop, within its maximum two-second duration. It cannot retroactively undo actions.
 - The session has a visible notification with Stop. Remembered network disconnections back off and reconnect without replaying commands. Mutation timeouts, protocol/auth failures, notification revocation and owner Stop pause automatic resumption. Read-only observation timeouts reconnect automatically. A transport loss can leave an operation outcome unknown; reconnecting never replays it. Android may stop the service under memory or battery pressure; uninterrupted background operation is not promised.
 
+## Experimental relay
+
+The [optional relay](docs/relay.md) handles a derived room ticket, connection metadata and opaque frames. Both clients require WSS. They authenticate each other with a separate pairing secret from the QR code and encrypt messages with per-session directional AES-GCM keys. The relay can observe traffic timing and size, interrupt connections or deny service. The protocol lacks forward secrecy and has not been independently reviewed. Use it only on an approved test network. Do not log authorization headers or share pairing codes. To revoke a room, disable the relay on the desktop, remove its ID from the server and forget the pairing on the phone.
+
 ## Reporting
 Use GitHub's private vulnerability reporting if enabled for this repository. Otherwise open an issue requesting a private contact **without exploit details or personal data**. Do not attach tokens, private screenshots, chat messages, signing keys or MCP configuration containing secrets.
 

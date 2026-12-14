@@ -38,6 +38,13 @@ class EndpointPolicyTest {
         }
     }
 
+    @Test fun secureRelayKeepsItsExactPrefix() {
+        val endpoint = "wss://relay.example/phonebridge/device"
+        assertEquals(endpoint, EndpointPolicy.validate(endpoint, false))
+        listOf("ws://192.168.1.5/phonebridge/device", "wss://relay.example/a/../phonebridge/device",
+            "wss://relay.example/a%2fb/device", "wss://relay.example//device").forEach { rejected(it, true) }
+    }
+
     @Test fun validatesSecureEndpointStructure() {
         assertEquals("wss://bridge.example/device", EndpointPolicy.validate("wss://bridge.example", false))
         listOf("https://bridge.example", "wss://user:secret@bridge.example",

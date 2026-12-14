@@ -7,6 +7,8 @@ import 'call_history.dart';
 import 'design.dart';
 import 'desktop_activity.dart';
 import 'tray.dart';
+import 'relay_settings.dart';
+import 'iphone.dart';
 
 bool isStableMcpConfiguration(Map<String, dynamic>? config) {
   final servers = config?['mcpServers'];
@@ -77,10 +79,15 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
       c.status?.qr != null &&
       !c.connectionFailed;
 
-  String get pairingNetworkHint => t(
-    '手机需能通过 Wi-Fi、有线网络或受信任的 VPN 访问这台电脑。',
-    'Your phone must be able to reach this computer over Wi-Fi, Ethernet, or a trusted VPN.',
-  );
+  String get pairingNetworkHint => c.status?.relayUrl?.isNotEmpty == true
+      ? t(
+          '通过中继配对 · ${c.status!.relayUrl}。请保持电脑应用运行。',
+          'Relay pairing · ${c.status!.relayUrl}. Keep the desktop app running.',
+        )
+      : t(
+          '手机需能通过 Wi-Fi、有线网络或受信任的 VPN 访问这台电脑。',
+          'Your phone must be able to reach this computer over Wi-Fi, Ethernet, or a trusted VPN.',
+        );
 
   Future<void> showPairingQr(BuildContext context) => showDialog<void>(
     context: context,
@@ -121,7 +128,8 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
               ),
               const SizedBox(height: 10),
               Text(pairingNetworkHint),
-              if (c.status?.connected == true) ...[
+              if (c.status?.connected == true &&
+                  c.status?.relayUrl?.isNotEmpty != true) ...[
                 const SizedBox(height: 10),
                 Text(
                   t(
@@ -689,7 +697,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
         ? '${device.displayName} (${device.id.length > 8 ? device.id.substring(0, 8) : device.id})'
         : device.displayName;
     final targetReady = devices.any(
-      (d) => d.id == fileDeviceId && d.connected && !d.busy,
+      (d) => d.id == fileDeviceId && d.connected && !d.busy && !d.isIPhone,
     );
     return [
       card(
@@ -768,6 +776,10 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
         ),
       ),
       const SizedBox(height: 20),
+      if (s?.iphone != null) ...[
+        card(IPhonePanel(controller: c, status: s!.iphone!, t: t)),
+        const SizedBox(height: 20),
+      ],
       if (devices.isNotEmpty) ...[
         card(
           Column(
@@ -891,7 +903,10 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
         ),
         const SizedBox(height: 20),
       ],
-      if (Platform.isMacOS || widget.chooseFile != null) ...[
+      if ((Platform.isMacOS || widget.chooseFile != null) &&
+          !(connected &&
+              devices.where((d) => d.connected).every((d) => d.isIPhone) &&
+              devices.isNotEmpty)) ...[
         card(
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -936,12 +951,14 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                   hint: Text(t('请选择接收手机', 'Choose a receiving phone')),
                   items: [
                     if (fileDeviceId != null &&
-                        !devices.any((d) => d.id == fileDeviceId))
+                        !devices.any(
+                          (d) => d.id == fileDeviceId && !d.isIPhone,
+                        ))
                       DropdownMenuItem(
                         value: fileDeviceId,
                         child: Text('$fileDeviceId · ${t('离线', 'Offline')}'),
                       ),
-                    for (final device in devices)
+                    for (final device in devices.where((d) => !d.isIPhone))
                       DropdownMenuItem(
                         value: device.id,
                         child: Row(
@@ -1484,6 +1501,10 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
               Text(
                 '${t('已保存的网络不可用', 'Saved network unavailable')}: ${s.address}',
               ),
+            ],
+            if (s != null && s.relayUrl != null) ...[
+              const Divider(height: 40),
+              RelaySettings(controller: c, status: s, t: t),
             ],
             if (widget.supportsLanPermission ?? Platform.isWindows) ...[
               const SizedBox(height: 20),

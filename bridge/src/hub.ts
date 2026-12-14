@@ -138,6 +138,7 @@ export class PhoneHub {
           target = [...this.devices.values()].find(d => d.files.status()?.id === id);
           if (!target) throw new BridgeError('FILE_UNAVAILABLE', 'File is no longer available.', 404);
           if (req.method === 'GET' && !endpoint.pathname.endsWith('/received')) {
+            if (!this.online(target)) throw new BridgeError('FILE_UNAVAILABLE', 'File is no longer available.', 409);
             const bytes = target.files.download(id);
             res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
             res.end(bytes);

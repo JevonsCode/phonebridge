@@ -69,6 +69,7 @@ class DesktopServiceRecovery {
     companion object {
         fun startEndpoint(endpoint: String, allowInsecureLocal: Boolean): String {
             val uri = URI(EndpointPolicy.validate(endpoint, allowInsecureLocal))
+            require(!EndpointPolicy.isRelay(endpoint)) { "Start the relay desktop locally." }
             return URI(if (uri.scheme == "wss") "https" else "http", null,
                 uri.host, uri.port, "/service/start", null, null).toASCIIString()
         }

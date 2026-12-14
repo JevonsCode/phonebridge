@@ -279,7 +279,8 @@ object BridgeSession {
     fun fileSource(): FileInbox.Source = sourceFor(selectedTransport())
     private fun sourceFor(t: Transport?): FileInbox.Source {
         require(t?.connected == true && t.socket != null) { "请先连接电脑" }
-        val request = t!!.socket!!.request()
+        if (EndpointPolicy.isRelay(t!!.record.endpoint)) throw BridgeFailure("UNSUPPORTED", "Relay connections do not support file transfer.")
+        val request = t.socket!!.request()
         val url = request.url.newBuilder().encodedPath("/").query(null).fragment(null).build()
         return FileInbox.Source(url.toString().trimEnd('/'), request.header("Authorization")!!,
             entry(t.id)?.name ?: url.host, t.serial, entry(t.id)?.id.orEmpty(), entry(t.id)?.systemName.orEmpty())
@@ -289,7 +290,7 @@ object BridgeSession {
 
     private fun validatePairing(record: TrustedPairing) {
         EndpointPolicy.validate(record.endpoint, record.allowInsecureLocal)
-        EndpointPolicy.validateToken(record.token)
+        EndpointPolicy.requireCredential(record.endpoint, record.token)
         AppAccessPolicy.requirePackages(record.packages)
     }
     private fun updateTrust(update: () -> Unit) {
@@ -493,6 +494,7 @@ object BridgeSession {
         val id = computerId ?: computers.activeId ?: throw BridgeFailure("NO_SAVED_PAIRING", "请先与电脑配对")
         val record = entry(id)?.pairing ?: throw BridgeFailure("NO_SAVED_PAIRING", "请先与电脑配对")
         validatePairing(record)
+        if (EndpointPolicy.isRelay(record.endpoint)) throw BridgeFailure("UNSUPPORTED", "Start the relay desktop locally.")
         if (transports[id]?.connected == true) throw BridgeFailure("BUSY", "手机已连接电脑")
         return record
     }
@@ -638,6 +640,10 @@ object BridgeSession {
         val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS)
             .pingInterval(20, TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
         t.client = client
+        if (EndpointPolicy.isRelay(t.record.endpoint)) {
+            connectSocket(t, client, t.record.endpoint)
+            return
+        }
         val usbEndpoint = usbHints.endpointFor(t.record.token)
         t.viaUsb = usbEndpoint != null && usbEndpoint != t.record.endpoint
         val route = if (usbEndpoint != null) EndpointPolicy.validate(usbEndpoint, true) else t.record.endpoint
@@ -660,8 +666,7 @@ object BridgeSession {
 
     private fun connectSocket(t: Transport, client: OkHttpClient, route: String) {
         val native = requireReady()
-        val request = Request.Builder().url(route).header("Authorization", "Bearer " + t.record.token).build()
-        t.socket = client.newWebSocket(request, object : WebSocketListener() {
+        val listener = object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) { main.post {
                 if (!current(t) || t.socket !== ws) { ws.cancel(); return@post }
                 try { native.requireUnlocked(); requireNotifications(native) }
@@ -674,7 +679,7 @@ object BridgeSession {
                 t.connectTimeout?.let { main.removeCallbacks(it) }; t.connectTimeout = null
                 cancelDiscovery(t.id)
                 t.connecting = false; t.connected = true; t.retryAttempt = 0; t.error = ""; globalError = ""
-                if (route != t.record.tailnetEndpoint && entry(t.id)?.pairing?.resumeAllowed == true) {
+                if (!EndpointPolicy.isRelay(route) && route != t.record.tailnetEndpoint && entry(t.id)?.pairing?.resumeAllowed == true) {
                     t.tailnetProbe = TailnetDiscovery.challenge(client, route, t.record, true, null) { hint -> main.post {
                         val saved = entry(t.id)?.pairing
                         if (hint != null && saved != null && saved.tailnetEndpoint != hint && current(t, ws) &&
@@ -718,7 +723,14 @@ object BridgeSession {
                     pause(t, "Pairing or certificate was rejected. Check your computer, then resume locally.")
                 else lost(t, "Connection lost. Reconnecting to the trusted computer.")
             } }
-        })
+        }
+        EndpointPolicy.requireCredential(route, t.record.token)
+        t.socket = if (EndpointPolicy.isRelay(route)) {
+            RelaySocket(client, route, RelaySession(t.record.token), listener)
+        } else {
+            val request = Request.Builder().url(route).header("Authorization", "Bearer " + t.record.token).build()
+            client.newWebSocket(request, listener)
+        }
         t.connectTimeout = Runnable { if (current(t) && t.connecting) lost(t, "Connection timed out. Reconnecting to the trusted computer.") }
             .also { main.postDelayed(it, 12000) }
     }
@@ -731,6 +743,7 @@ object BridgeSession {
     }
     private fun discoverComputer(t: Transport) {
         val saved = entry(t.id)?.pairing ?: return
+        if (EndpointPolicy.isRelay(saved.endpoint)) return
         if (!saved.resumeAllowed || !loaded || service == null || discoveries.containsKey(t.id) || automaticStarts.containsKey(t.id)) return
         val now = SystemClock.elapsedRealtime()
         val previous = discoveryTimes[t.id]

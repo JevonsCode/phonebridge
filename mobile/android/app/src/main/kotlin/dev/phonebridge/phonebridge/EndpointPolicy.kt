@@ -4,6 +4,16 @@ import java.net.URI
 
 /** No DNS resolution for cleartext: a hostname may resolve to a public address later. */
 object EndpointPolicy {
+    private val relayPath = Regex("/[a-zA-Z0-9_-]{1,64}/device")
+    private val relayKey = Regex("pbr1_[a-zA-Z0-9_-]{43}")
+
+    fun isRelay(endpoint: String): Boolean = URI(endpoint).rawPath?.matches(relayPath) == true
+
+    fun requireCredential(endpoint: String, token: String) {
+        validateToken(token)
+        require(isRelay(endpoint) == token.matches(relayKey)) { "Scan the matching computer pairing code." }
+    }
+
     fun validateToken(token: String) {
         require(token.matches(Regex("[A-Za-z0-9_-]{32,256}"))) {
             "Pairing token must contain 32–256 base64url characters (letters, digits, - and _)."
@@ -20,6 +30,10 @@ object EndpointPolicy {
             "Endpoint must have a host, with no credentials, query, or fragment."
         }
         require(uri.port == -1 || uri.port in 1..65535) { "Invalid port." }
+        if (uri.scheme == "wss" && uri.rawPath?.matches(relayPath) == true) {
+            require(!uri.rawAuthority.endsWith(':')) { "Invalid port." }
+            return uri.toASCIIString()
+        }
         require(uri.rawPath.isNullOrEmpty() || uri.rawPath == "/" || uri.rawPath == "/device") {
             "Endpoint path must be /device."
         }

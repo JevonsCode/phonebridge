@@ -1,14 +1,46 @@
 import http from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
 import { validateToken } from './protocol.js';
+
+/** No host or room is baked into a build. The Hub bearer never goes to the relay. */
+export function relayProfile(value: string, token: string, generation = '') {
+  const raw = value.trim();
+  if (!raw) return;
+  validateToken(token);
+  const match = /^wss:\/\/([\p{L}\p{M}\p{N}.-]+(?::[0-9]{1,5})?)(\/[a-zA-Z0-9_-]{1,64})?\/?$/u.exec(raw);
+  if (!match) throw new Error('Use wss://host/phonebridge with a single path segment.');
+  const url = new URL(raw);
+  // Accept only conventional DNS names and canonical dotted IPv4. The Android
+  // parser must connect to the same host the owner entered on the desktop.
+  const entered = match[1]!.split(':')[0]!.toLowerCase();
+  const host = url.hostname;
+  // Canonicalize IDNs once, before deriving a room or transferring a QR to Android.
+  const international = /[^\x00-\x7f]/.test(entered);
+  if ((!international && host !== entered) || (/^[0-9.]+$/.test(host) && host !== entered) ||
+      url.port === '0' || host.length > 253 ||
+      host.split('.').some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {
+    throw new Error('Invalid relay address.');
+  }
+  const prefix = match[2] ?? '/phonebridge';
+  const base = url.origin + prefix;
+  const secret = 'pbr1_' + createHmac('sha256', token).update('PhoneBridge relay v1\n' + base + '\n' + generation).digest('base64url');
+  const room = createHmac('sha256', secret).update('room').digest('base64url');
+  const roomId = createHash('sha256').update(room).digest('hex');
+  return { base, prefix, secret, room, roomId, device: base + '/device', desktop: base + '/desktop' };
+}
+export type RelayProfile = NonNullable<ReturnType<typeof relayProfile>>;
 
 /** This URI only fills the phone form. It never grants phone permissions. */
 export function pairingUri(endpoint: string, token: string): string {
   validateToken(token);
   const url = new URL(endpoint);
-  if (!['ws:', 'wss:'].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash || url.pathname !== '/device' || endpoint.length > 1024) {
-    throw new Error('Pairing endpoint must be a ws/wss /device URL without credentials, query or fragment.');
+  const match = /^wss?:\/\/([^/?#@\\\s]+)(\/[a-zA-Z0-9_-]{1,64})?\/device$/.exec(endpoint);
+  const relay = !!match?.[2];
+  if (!match || match[1]!.endsWith(':') || url.port === '0' || !url.hostname || url.username || url.password ||
+      url.pathname !== (match[2] ?? '') + '/device' ||
+      endpoint.length > 1024 || relay !== /^pbr1_[\w-]{43}$/.test(token) || (relay && url.protocol !== 'wss:')) {
+    throw new Error('Invalid pairing endpoint or mismatched relay credential.');
   }
   return `phonebridge://pair?${new URLSearchParams({ v: '1', endpoint: url.href, token })}`;
 }

@@ -48,7 +48,7 @@ class PairingData {
       final endpoint = values['endpoint']!;
       final token = values['token']!;
       final targetMatch = RegExp(
-        r'^wss?://([^/?#]+)/device$',
+        r'^wss?://([^/?#]+)(/[a-zA-Z0-9_-]{1,64})?/device$',
       ).firstMatch(endpoint);
       if (!RegExp(r'^[A-Za-z0-9_-]{32,256}$').hasMatch(token) ||
           endpoint.length > 2048 ||
@@ -57,6 +57,12 @@ class PairingData {
         throw invalid;
       }
       // Inspect raw authority as Uri normalizes empty user-info and default ports.
+      final prefix = targetMatch.group(2);
+      final isRelay = prefix != null;
+      if (isRelay != RegExp(r'^pbr1_[a-zA-Z0-9_-]{43}$').hasMatch(token) ||
+          (isRelay && !endpoint.startsWith('wss://'))) {
+        throw invalid;
+      }
       final authority = targetMatch.group(1)!;
       final portMatch = RegExp(r':([0-9]+)$').firstMatch(authority);
       final explicitPort = portMatch == null
@@ -76,7 +82,7 @@ class PairingData {
           target.userInfo.isNotEmpty ||
           target.authority.contains('@') ||
           target.authority.endsWith(':') ||
-          target.path != '/device' ||
+          target.path != '${prefix ?? ''}/device' ||
           target.hasQuery ||
           target.hasFragment ||
           (target.hasPort && (target.port < 1 || target.port > 65535))) {

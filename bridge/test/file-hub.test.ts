@@ -39,7 +39,18 @@ test('authenticated file handoff requires phone, offers metadata only, verifies 
   assert.equal(received.transfer.state, 'received'); assert.equal(received.transfer.expiresAt, undefined);
   assert.equal((await fetch(`${url}/files/${offer.id}`, { headers })).status, 409);
   await sendLocalFile(new URL(url), token, path, { deviceId: 'legacy' }); const oldId = offer.id;
-  ws.close(); await once(ws, 'close');
+  // Hold the closing handshake open. The file must stop being available as
+  // soon as the transport stops accepting commands, before 'close' fires.
+  const peer = hub['devices'].get('legacy')!.ws!;
+  ws.pause();
+  peer.close(1000);
+  try {
+    assert.equal((await fetch(`${url}/files/${oldId}`, { headers })).status, 409);
+  } finally {
+    const closed = once(ws, 'close');
+    ws.resume();
+    await closed;
+  }
   assert.equal((await fetch(`${url}/files/${oldId}`, { headers })).status, 409);
   await assert.rejects(sendLocalFile(new URL(url), token, dir), /regular file/);
   await assert.rejects(sendLocalFile(new URL(url), token, 'relative.png'), /absolute/);

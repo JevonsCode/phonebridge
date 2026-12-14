@@ -10,7 +10,7 @@ import WebSocket from '../../bridge/node_modules/ws/wrapper.mjs';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { loadOrCreateSavedToken } from '../../bridge/dist/credentials.js';
-import { validateMacConfig, macNetworks, macRuntimeRevision, launchAgent, installService, readMacConfig, privateDirectory, readPrivateFile, validateInstalledApp, uninstallService } from '../macos/lifecycle.mjs';
+import { validateMacConfig, macNetworks, macRuntimeRevision, launchAgent, installService, readMacConfig, privateDirectory, readPrivateFile, installedServiceResources, validateInstalledApp, uninstallService } from '../macos/lifecycle.mjs';
 import { nativeReady, createDashboard, authenticatedStatus, createMcpConfiguration } from '../server.mjs';
 import { DesktopSupervisor } from '../../bridge/dist/supervisor.js';
 
@@ -124,6 +124,17 @@ test('production App location validator reads the same package manifest as packa
   assert.equal(await validateInstalledApp(resources,f.home),resources);
   await assert.rejects(validateInstalledApp(join(f.home,'Downloads','PhoneBridge.app','Contents','Resources'),f.home),/Applications/);
   await writeFile(join(resources,'package-manifest.json'),JSON.stringify({product:'Foreign',platform:'darwin-arm64'}));await assert.rejects(validateInstalledApp(resources,f.home),/Invalid/);
+});
+test('translocated window selects only an intact matching installed copy', posix, async t => {
+  const f = await fixture(t);
+  const resources = f.config.projectRoot;
+  await mkdir(resources, {recursive: true});
+  await writeFile(join(resources, 'package-manifest.json'), JSON.stringify({product:'PhoneBridge',platform:'darwin-arm64'}));
+  const running = join(f.home, 'AppTranslocation', 'example', 'd', 'PhoneBridge.app', 'Contents', 'Resources');
+  const hash = app => app.startsWith(f.home + '/') ? 'matching' : 'other';
+  assert.equal(await installedServiceResources(running, f.home, hash, () => true), resources);
+  await assert.rejects(installedServiceResources(running, f.home, hash, () => false), /Applications/);
+  await assert.rejects(installedServiceResources(running, f.home, app => app, () => true), /Applications/);
 });
 test('first registration and repeat opening retain configuration and owned job',posix,async t=>{
   const f=await fixture(t),ctl=fakeLaunchctl();

@@ -2,6 +2,8 @@
 
 简体中文 · [English](README.en.md)
 
+**iPhone 和 iPad 无线测试（实验功能）** · Mac 版通过 Xcode 测试一个指定的 App，支持读取界面、截图、点击、滑动和输入。默认只读，需要配对、开发者模式和有效签名。[连接说明](docs/iphone.md)
+
 让现有 AI 助手通过你授权的安卓应用，看界面、点击、滑动和输入。
 
 [官方网站](https://xn--8ovp9s.xn--m8txu.com/phonebridge/) · [English website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.9.3/phonebridge-0.9.3-windows-setup.exe) · [下载 Mac 客户端](https://xn--8ovp9s.xn--m8txu.com/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.10.0/phonebridge-0.10.0-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
@@ -175,6 +177,10 @@ npm start -- --allow-lan --remember-pairing
 手机地址例如 `ws://192.168.1.10:8765/device`。仅在你信任的网络使用明文 WS；任何能监听该网络流量的人可能获得界面内容和会话密钥。不要做公网端口转发。应用拒绝公网明文地址，也不会关闭 TLS 证书校验。
 
 如需加密，设置 `PHONEBRIDGE_TLS_CERT` 和 `PHONEBRIDGE_TLS_KEY` 指向合法证书与私钥，手机改用 `wss://你的域名:8765/device`。证书需要被 Android 信任；本项目不提供跳过证书验证。相应 MCP 连接使用 HTTPS；本地证书信任可通过 Node 的 `NODE_EXTRA_CA_CERTS` 配置。防火墙变更需自行按实际网络范围设置。
+
+## 自建 WebSocket 中继（实验性）
+
+当手机和电脑无法相互访问、但都能连到一个受信任的 HTTPS 站点时，可以在该站点下单独部署 [PhoneBridge 中继](docs/relay.md)。升级两端后，在桌面应用的「设置 → 电脑网络 → 自建中继」填写 `wss://relay.example/phonebridge`，将房间 ID 加入服务端允许列表，再用手机扫码。中继默认关闭，无需 ADB。每个房间支持一台手机，电脑应用需要保持运行。
 
 ## 接入 AI 客户端
 

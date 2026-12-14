@@ -1,9 +1,9 @@
 {
   "name": "@phonebridge/desktop",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
-  "description": "Owner-controlled Android accessibility bridge for MCP agents",
+  "description": "Owner-controlled Android and iPhone testing bridge for MCP agents",
   "license": "MIT",
   "engines": {
     "node": ">=22"
@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.json",
     "test": "tsx --test test/*.test.ts",
     "start": "node dist/cli.js",
+    "relay": "node dist/relay-server.js",
     "supervisor": "node dist/supervisor-cli.js",
     "mcp": "node dist/mcp.js"
   },

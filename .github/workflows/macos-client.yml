@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'desktop/**'
+      - 'ios/**'
       - 'desktop_app/**'
       - 'assets/brand/**'
       - 'bridge/**'
@@ -23,6 +24,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ios-simulator:
+    name: iOS controls (${{ matrix.family }})
+    runs-on: macos-15
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [iPhone, iPad]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.3'
+      - run: cd bridge && npm ci --ignore-scripts && npm run build
+      - run: node ios/Tests/simulator.mjs ${{ matrix.family }}
   native-client:
     name: macOS ${{ matrix.arch }}
     strategy:
@@ -84,6 +102,13 @@ jobs:
         run: node --test desktop/test/usb-status.test.mjs
       - name: Test stable MCP bootstrap
         run: node --test desktop/test/stable-mcp.test.mjs
+      - name: Test relay and iPhone session controls
+        run: node --test desktop/test/iphone.test.mjs desktop/test/relay.test.mjs
+      - name: Compile iPhone UI tests without signing or provisioning
+        run: |
+          xcodebuild -project ios/PhoneBridge.xcodeproj -scheme PhoneBridgeUITests \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" -destination 'generic/platform=iOS' \
+            -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO build-for-testing
       - name: Package signed Flutter App, DMG and ZIP
         run: bash scripts/package-macos.sh --version "$PACKAGE_VERSION" --arch "$PACKAGE_ARCH" --output "$RUNNER_TEMP/phonebridge-packages"
       - name: Verify hashes and read-only DMG layout

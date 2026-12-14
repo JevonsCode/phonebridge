@@ -32,6 +32,24 @@ void main() {
     expect(() => PairingData.parse('$code&key=$key'), throwsFormatException);
   });
 
+  test('relay QR keeps the prefix and cannot become a direct credential', () {
+    final key = 'pbr1_${'A' * 43}';
+    const url = 'wss://relay.example/phonebridge/device';
+    expect(PairingData.parse(qr(endpoint: url, secret: key)).endpoint, url);
+    expect(() => PairingData.parse(qr(endpoint: url)), throwsFormatException);
+    for (final invalid in [
+      'wss://relay.example/device',
+      'ws://relay.example/phonebridge/device',
+      'wss://relay.example/a/../phonebridge/device',
+      'wss://relay.example/a%2fb/device',
+    ]) {
+      expect(
+        () => PairingData.parse(qr(endpoint: invalid, secret: key)),
+        throwsFormatException,
+      );
+    }
+  });
+
   test('supports WSS and literal IPv6 endpoints', () {
     for (final endpoint in [
       'wss://bridge.example/device',

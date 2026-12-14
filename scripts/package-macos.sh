@@ -58,6 +58,12 @@ export PATH="$node_root/bin:$PATH"
 
 # Compile from checked-in source; copy only build output and locked production dependencies.
 (cd "$project/bridge" && "$node" "$npm" ci --ignore-scripts && "$node" "$npm" run build)
+# Limit Flutter to the same architecture as the bundled Node runtime. Xcode 27
+# otherwise passes both architectures as one argument to Flutter's lipo check.
+if [ -z "${XCODE_XCCONFIG_FILE:-}" ]; then
+  printf 'ARCHS = %s\nONLY_ACTIVE_ARCH = YES\n' "$expected_host" > "$work/native.xcconfig"
+  export XCODE_XCCONFIG_FILE="$work/native.xcconfig"
+fi
 (cd "$project/desktop_app" && flutter build macos --release --build-name "$version")
 mkdir -p "$work/image"
 cp -R "$project/desktop_app/build/macos/Build/Products/Release/PhoneBridge.app" "$work/image/PhoneBridge.app"
@@ -72,9 +78,15 @@ cp "$project/bridge/package.json" "$project/bridge/package-lock.json" "$resource
 for name in server.mjs network.mjs network-transaction.mjs configuration-lock.mjs launcher-maintenance.mjs dashboard.html dashboard.js mcp-bootstrap.mjs; do
   cp "$project/desktop/$name" "$resources/desktop/$name"
 done
-for name in server.mjs service.mjs lifecycle.mjs phonebridge-mcp.sh mcp-launcher.mjs; do
+for name in server.mjs service.mjs lifecycle.mjs iphone.mjs phonebridge-mcp.sh mcp-launcher.mjs; do
   cp "$project/desktop/macos/$name" "$resources/desktop/macos/$name"
 done
+# Bundle only the reviewed XCTest sources and scheme, never local Xcode settings or signatures.
+ios="$resources/ios"
+mkdir -p "$ios/Runner" "$ios/PhoneBridge.xcodeproj/xcshareddata/xcschemes"
+cp "$project/ios/Runner/"*.swift "$ios/Runner/"
+cp "$project/ios/PhoneBridge.xcodeproj/project.pbxproj" "$ios/PhoneBridge.xcodeproj/"
+cp "$project/ios/PhoneBridge.xcodeproj/xcshareddata/xcschemes/PhoneBridgeUITests.xcscheme" "$ios/PhoneBridge.xcodeproj/xcshareddata/xcschemes/"
 # The isolated suite is part of the headless support command, not a development runtime.
 cp "$project/desktop/test/macos.test.mjs" "$resources/desktop/test/macos.test.mjs"
 cp "$project/LICENSE" "$resources/LICENSE"
@@ -112,6 +124,8 @@ This package uses an ad-hoc signature and is not Developer ID signed or notarize
 Use Apple's normal approval flow if macOS asks you to approve PhoneBridge.
 No quarantine attribute or Gatekeeper setting is changed by this package.
 Scan the QR code with the PhoneBridge Android app on the same private network.
+For iPhone or iPad, choose Find devices in the Wi-Fi panel. Xcode, pairing, a development
+signing identity and a provisioning profile are required. Sessions start read-only.
 Closing the window leaves your owned login service running.
 License and runtime provenance are inside PhoneBridge.app/Contents/Resources.
 TXT

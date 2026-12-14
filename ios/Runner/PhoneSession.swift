@@ -1,0 +1,300 @@
+import UIKit
+import XCTest
+
+struct PhoneFailure: Error {
+  let code: String, message: String
+  init(_ code: String, _ message: String) {
+    self.code = code
+    self.message = message
+  }
+}
+
+/// A session has one owner-selected application. Never follow focus into another app.
+@MainActor
+final class PhoneSession {
+  private let bundle: String
+  private let app: XCUIApplication
+  private let actions: Bool
+  private var snapshotID = "", imageID = "", scope = ""
+  private var imageSize = CGSize.zero
+  private var observedFrame = CGRect.zero
+  private var observedTree = [Node]()
+  private let changed = PhoneFailure("WINDOW_CHANGED", "The screen changed. Observe again.")
+  private let unsupported = PhoneFailure("UNSUPPORTED", "This operation is unavailable for iOS.")
+
+  init(bundle: String, actions: Bool) {
+    self.bundle = bundle
+    app = XCUIApplication(bundleIdentifier: bundle)
+    self.actions = actions
+  }
+
+  private struct Node: Equatable {
+    let frame: CGRect, kind: XCUIElement.ElementType, enabled: Bool
+    let name: String, label: String, text: String
+    @MainActor init(_ item: any XCUIElementSnapshot) {
+      frame = item.frame.integral
+      kind = item.elementType
+      enabled = item.isEnabled
+      name = String(item.identifier.prefix(160))
+      label = String(item.label.prefix(256))
+      text = String(((item.value as? String) ?? item.label).prefix(256))
+    }
+    var typeName: String {
+      switch kind {
+      case .button: return "Button"
+      case .textField: return "TextField"
+      case .searchField: return "SearchField"
+      case .textView: return "TextView"
+      case .staticText: return "StaticText"
+      case .cell: return "Cell"
+      case .switch: return "Switch"
+      case .link: return "Link"
+      case .image: return "Image"
+      case .scrollView: return "ScrollView"
+      default: return "XCUIElementType\(kind.rawValue)"
+      }
+    }
+    func json(_ id: String) -> [String: Any] {
+      [
+        "id": id, "className": typeName, "resourceId": name, "text": text,
+        "description": label, "enabled": enabled,
+        "editable": [.textField, .textView, .searchField].contains(kind),
+        "bounds": [Int(frame.minX), Int(frame.minY), Int(frame.maxX), Int(frame.maxY)],
+      ]
+    }
+    func matches(_ query: [String: Any]) -> Bool {
+      for (key, source) in [
+        ("text", text), ("description", label), ("resourceId", name), ("className", typeName),
+      ] {
+        if let value = query[key] as? String, source != value { return false }
+        if let value = query[key + "Contains"] as? String, !source.contains(value) { return false }
+      }
+      return true
+    }
+  }
+
+  private func invalidate() {
+    snapshotID = ""
+    imageID = ""
+    observedTree = []
+    observedFrame = .zero
+  }
+  private func verifyWindow() throws {
+    guard app.state == .runningForeground else {
+      invalidate()
+      throw PhoneFailure("APP_NOT_FOREGROUND", "Open the selected app on the device first.")
+    }
+    // Offset app windows make raw screen coordinates ambiguous on iPad.
+    guard app.frame.integral.origin == .zero, app.windows.count == 1 else {
+      invalidate()
+      throw PhoneFailure("WINDOW_OBSCURED", "Use the selected app in a single full-screen window.")
+    }
+    guard !app.alerts.firstMatch.exists, !app.secureTextFields.firstMatch.exists,
+      !XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists
+    else {
+      invalidate()
+      throw PhoneFailure(
+        "WINDOW_OBSCURED", "Dismiss system prompts or leave the secure screen on the phone.")
+    }
+  }
+  private func observe() throws -> (CGRect, [Node], Bool) {
+    try verifyWindow()
+    let root = try app.snapshot()
+    let bounds = root.frame.integral
+    guard !bounds.isEmpty, !bounds.isInfinite, bounds.width <= 16384, bounds.height <= 16384 else {
+      throw changed
+    }
+    var nodes: [Node] = []
+    var stack = Array(root.children.reversed())
+    var examined = 0
+    while !stack.isEmpty, nodes.count < 220, examined < 1200 {
+      let item = stack.removeLast()
+      examined += 1
+      guard item.elementType != .secureTextField else {
+        throw PhoneFailure("WINDOW_UNSAFE", "Secure screen.")
+      }
+      if !item.frame.isEmpty, !item.frame.isInfinite, item.frame.intersects(bounds),
+        item.elementType != .window, item.elementType != .keyboard,
+        item.elementType != .other || !item.identifier.isEmpty || !item.label.isEmpty
+      {
+        nodes.append(Node(item))
+      }
+      if item.elementType != .keyboard { stack.append(contentsOf: item.children.reversed()) }
+    }
+    guard app.state == .runningForeground else { throw changed }
+    return (bounds, nodes, !stack.isEmpty)
+  }
+
+  private func capture(_ bounds: CGRect) throws -> [String: Any] {
+    let image = app.screenshot().image
+    try verifyWindow()
+    guard app.frame.integral == bounds, image.size.width > 0, image.size.height > 0 else {
+      throw changed
+    }
+    let factor = min(1, 1280 / max(image.size.width * image.scale, image.size.height * image.scale))
+    let size = CGSize(
+      width: floor(image.size.width * image.scale * factor),
+      height: floor(image.size.height * image.scale * factor))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    let scaled = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+      image.draw(in: CGRect(origin: .zero, size: size))
+    }
+    guard let jpg = scaled.jpegData(compressionQuality: 0.78), jpg.count <= 2_097_152 else {
+      throw PhoneFailure("SCREENSHOT_FAILED", "Could not encode screen within limits.")
+    }
+    imageSize = size
+    imageID = UUID().uuidString
+    return [
+      "screenshotId": imageID, "mimeType": "image/jpeg", "data": jpg.base64EncodedString(),
+      "width": Int(size.width), "height": Int(size.height), "screenWidth": Int(bounds.width),
+      "screenHeight": Int(bounds.height), "cropLeft": 0, "cropTop": 0,
+      "cropWidth": Int(bounds.width), "cropHeight": Int(bounds.height),
+    ]
+  }
+
+  func run(_ request: [String: Any]) throws -> [String: Any] {
+    guard let method = request["method"] as? String, let p = request["params"] as? [String: Any],
+      let newScope = request["scope"] as? String, let deadline = request["deadline"] as? Double
+    else { throw unsupported }
+    if scope != newScope {
+      invalidate()
+      scope = newScope
+    }
+    func inTime() throws {
+      guard Date().timeIntervalSince1970 * 1000 < deadline else {
+        throw PhoneFailure("TIMEOUT", "Expired iOS command. Check both device clocks.")
+      }
+    }
+    try inTime()
+    let reading = method == "state" || method == "screenshot"
+    guard reading || (actions && !scope.isEmpty) else {
+      throw PhoneFailure("READ_ONLY", "This session is read-only.")
+    }
+    if method == "launch_app" {
+      guard (p["packageName"] as? String) == bundle else { throw unsupported }
+      invalidate()
+      app.activate()
+      try verifyWindow()
+      return ["packageName": bundle, "activated": true]
+    }
+    let (bounds, nodes, truncated) = try observe()
+    if reading {
+      if observedFrame != bounds || observedTree != nodes { invalidate() }
+      observedTree = nodes
+      observedFrame = bounds
+      if method == "screenshot" { return try capture(bounds) }
+      snapshotID = UUID().uuidString
+      return [
+        "snapshotId": snapshotID, "packageName": bundle, "platform": "ios",
+        "coordinateUnit": "point",
+        "screenWidth": Int(bounds.width), "screenHeight": Int(bounds.height),
+        "truncated": truncated,
+        "nodes": nodes.enumerated().map { $0.element.json(snapshotID + "." + String($0.offset)) },
+      ]
+    }
+    defer { invalidate() }
+    guard observedFrame == bounds, observedTree == nodes else { throw changed }
+    func point(_ x: CGFloat, _ y: CGFloat) throws -> XCUICoordinate {
+      guard x >= 0, y >= 0, x < bounds.width, y < bounds.height else { throw changed }
+      return app.coordinate(
+        withNormalizedOffset: CGVector(dx: x / bounds.width, dy: y / bounds.height))
+    }
+    func position(_ x: String, _ y: String) throws -> CGPoint {
+      guard let left = p[x] as? Int, let top = p[y] as? Int else { throw unsupported }
+      return CGPoint(x: left, y: top)
+    }
+    func target() throws -> Node {
+      if let key = p["nodeId"] as? String, !snapshotID.isEmpty,
+        let i = nodes.indices.first(where: { key == snapshotID + "." + String($0) })
+      {
+        return nodes[i]
+      }
+      if let selector = p["selector"] as? [String: Any] {
+        let matches = nodes.filter { $0.matches(selector) }
+        let i = selector["index"] as? Int ?? 0
+        guard matches.indices.contains(i),
+          selector["index"] != nil || (matches.count == 1 && !truncated)
+        else {
+          throw PhoneFailure("AMBIGUOUS_SELECTOR", "Select a unique visible node.")
+        }
+        return matches[i]
+      }
+      throw changed
+    }
+    func ready() throws {
+      try verifyWindow()
+      guard app.frame.integral == bounds else { throw changed }
+      try inTime()
+    }
+    switch method {
+    case "tap" where p["selector"] != nil, "node_action", "set_text":
+      let node = try target()
+      guard node.enabled else { throw changed }
+      let candidates = app.descendants(matching: node.kind).allElementsBoundByIndex
+      guard candidates.count <= 80 else {
+        throw PhoneFailure("UNSUPPORTED", "Use a coordinate on this screen.")
+      }
+      let matches = candidates.filter {
+        $0.frame.integral == node.frame && $0.identifier == node.name && $0.label == node.label
+      }
+      guard matches.count == 1, let element = matches.first, element.isHittable else {
+        throw changed
+      }
+      try ready()
+      if method == "set_text" {
+        guard [.textField, .searchField, .textView].contains(node.kind),
+          let text = p["text"] as? String,
+          (element.value as? String ?? "").isEmpty
+            || element.value as? String == element.placeholderValue
+        else {
+          throw PhoneFailure("UNSUPPORTED", "Select an empty, non-secure text field.")
+        }
+        element.tap()
+        try ready()
+        if !text.isEmpty { element.typeText(text) }
+        guard
+          element.value as? String == text
+            || (text.isEmpty && element.value as? String == element.placeholderValue)
+        else { throw changed }
+      } else {
+        switch p["action"] as? String ?? "click" {
+        case "click": element.tap()
+        case "long_click": element.press(forDuration: 0.6)
+        default: throw unsupported
+        }
+      }
+    case "tap", "long_press":
+      let c: XCUICoordinate
+      if let id = p["screenshotId"] as? String {
+        let pos = try position("imageX", "imageY")
+        guard !imageID.isEmpty, id == imageID, pos.x < imageSize.width, pos.y < imageSize.height
+        else { throw changed }
+        c = try point(
+          pos.x * bounds.width / imageSize.width, pos.y * bounds.height / imageSize.height)
+      } else {
+        let pos = try position("x", "y")
+        c = try point(pos.x, pos.y)
+      }
+      try ready()
+      if method == "tap" {
+        c.tap()
+      } else {
+        c.press(forDuration: (p["durationMs"] as? Double ?? 600) / 1000)
+      }
+    case "swipe":
+      let a = try position("x1", "y1")
+      let b = try position("x2", "y2")
+      let start = try point(a.x, a.y)
+      let end = try point(b.x, b.y)
+      let speed = max(1, hypot(a.x - b.x, a.y - b.y) * 1000 / (p["durationMs"] as? Double ?? 350))
+      try ready()
+      start.press(
+        forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: speed),
+        thenHoldForDuration: 0)
+    default: throw unsupported
+    }
+    return ["performed": true, "packageName": bundle]
+  }
+}

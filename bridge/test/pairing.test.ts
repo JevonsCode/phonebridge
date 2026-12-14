@@ -44,3 +44,15 @@ test('pairing display remains available beyond five minutes without a refresh ti
     assert.doesNotMatch(html, /http-equiv="refresh"/);
   } finally { await display.close(); }
 });
+
+test('prefixed device QR requires WSS and a dedicated relay credential', () => {
+  const key = 'pbr1_' + 'A'.repeat(43);
+  const endpoint = 'wss://relay.example/phonebridge/device';
+  assert.equal(new URL(pairingUri(endpoint, key)).searchParams.get('endpoint'), endpoint);
+  assert.throws(() => pairingUri(endpoint, token));
+  for (const bad of ['ws://relay.example/phonebridge/device', 'wss://relay.example/device',
+    'wss://relay.example/a/../phonebridge/device', 'wss://relay.example//device', endpoint + '?',
+    'wss://relay.example\\oops/phonebridge/device', 'wss://relay.\nexample/phonebridge/device']) {
+    assert.throws(() => pairingUri(bad, key));
+  }
+});

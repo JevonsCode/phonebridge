@@ -16,3 +16,10 @@ artifacts/
 *.p12
 key.properties
 .DS_Store
+
+# Local iPhone testing state
+ios/**/xcuserdata/
+ios/**/project.xcworkspace/
+ios/DerivedData/
+*.xcresult/
+*.mobileprovision

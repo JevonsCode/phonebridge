@@ -2,6 +2,8 @@
 
 [简体中文](README.md) · English
 
+**Experimental iPhone and iPad testing over Wi-Fi** · On macOS, use Xcode to inspect one approved app, take screenshots, tap, swipe and type. Sessions start read-only. Pairing, Developer Mode and a development signing identity are required. [Setup guide in Chinese](docs/iphone.md)
+
 PhoneBridge lets the AI assistant on your computer see and operate the Android apps you allow. It can inspect a screen, tap a button, swipe a list, or enter text on a real phone. You choose which apps each paired computer can access and whether it can take actions.
 
 [Official website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [Download for Android, Windows or Mac](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/#downloads) · [Report an issue](https://github.com/JevonsCode/phonebridge/issues)
@@ -56,6 +58,10 @@ flutter build apk --debug
 ```
 
 The debug APK is written to `mobile/build/app/outputs/flutter-apk/app-debug.apk`. To run the Hub from source, set `PHONEBRIDGE_HOST` to the computer's private LAN address and run `npm start -- --allow-lan --pairing-qr --remember-pairing` in `bridge/`. Keep the pairing code private. Use plain WebSocket only on a trusted network. For TLS, point `PHONEBRIDGE_TLS_CERT` and `PHONEBRIDGE_TLS_KEY` to a certificate and private key for the Hub's hostname. The phone must trust that certificate.
+
+## Self-hosted WebSocket relay (experimental)
+
+When the phone and computer can both reach a trusted HTTPS site, they can use an [optional relay](docs/relay.md) on a dedicated path. Update both clients. Open **Settings → Computer network → Self-hosted relay**, save `wss://relay.example/phonebridge`, allow the room ID on the relay server and scan the new QR code. This mode is off by default. Keep the desktop app running. Each room accepts one phone. Point the hostname at a TLS gateway, issue a trusted certificate for that hostname, and route the full prefix to the relay without redirects. Preserve the WebSocket upgrade and authorization headers. A DNS record alone does not forward individual paths.
 
 ## Privacy and compatibility
 

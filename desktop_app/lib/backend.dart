@@ -134,6 +134,8 @@ class DashboardApi {
           'operation-history',
           'start',
           'network',
+          'relay',
+          'iphone',
           'allow-lan',
           'send-file',
           'device-management',
@@ -218,6 +220,9 @@ class DesktopDevice {
     connected = data['connected'];
     busy = data['busy'];
     readOnly = data['readOnly'];
+    isIPhone =
+        data['capabilities'] is List &&
+        (data['capabilities'] as List).contains('ios');
     if ((data['connectionId'] != null && data['connectionId'] is! String) ||
         (data['controlling'] != null && data['controlling'] is! bool) ||
         (data['controlOwnerName'] != null &&
@@ -246,7 +251,7 @@ class DesktopDevice {
   late final String id, name;
   late final String? modelName;
   late final bool paused;
-  late final bool connected, busy, readOnly;
+  late final bool connected, busy, readOnly, isIPhone;
   late final String? connectionId, controlOwnerName;
   late final bool controlling;
   late final int waitingCount;
@@ -291,6 +296,20 @@ class DesktopStatus {
     mcpConfiguration = data['mcpConfiguration'] is Map<String, dynamic>
         ? data['mcpConfiguration']
         : null;
+    if (data['iphone'] is Map) {
+      iphone = Map<String, dynamic>.from(data['iphone']);
+    }
+    final relay = data['relay'];
+    if (relay is Map &&
+        relay['baseUrl'] is String &&
+        relay['state'] is String) {
+      relayUrl = relay['baseUrl'] as String;
+      relayState = relay['state'] as String;
+      final id = relay['roomId'];
+      if (id is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(id)) {
+        relayRoomId = id;
+      }
+    }
     final rawQr = data['qr'];
     if (rawQr is String &&
         rawQr.startsWith('data:image/png;base64,') &&
@@ -311,6 +330,8 @@ class DesktopStatus {
   late final List<({String address, String name})> networks;
   late final Map<String, dynamic>? mcpConfiguration;
   late final UsbSummary usb;
+  Map<String, dynamic>? iphone;
+  String? relayUrl, relayState, relayRoomId;
   Uint8List? qr;
 }
 
