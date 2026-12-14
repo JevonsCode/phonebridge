@@ -187,9 +187,16 @@ test('wait timeout retains the final NO_WINDOW diagnosis without reporting stale
 
 test('a later real observation clears an earlier transitional NO_WINDOW diagnosis', async t => {
   const f = await fixture(t); f.stateErrors('NO_WINDOW');
-  const result = await observeCondition(f.client, conditionSchema.parse({ text: 'Not present' }), { deviceId: 'phone-a' }, 260);
+  // A 260ms wall-clock timeout leaves only 60ms for both HTTP round trips
+  // around the 200ms poll. Drive expiry from the second real observation.
+  const now = Date.now;
+  const budget = 3000;
+  t.mock.method(Date, 'now', () => now() + (f.observations() >= 2 ? budget : 0));
+  const result = await observeCondition(f.client, conditionSchema.parse({ text: 'Not present' }), { deviceId: 'phone-a' }, budget);
+  assert.deepEqual(f.requests.map(r => r.method), ['state', 'state']);
   assert.equal(result.code, 'WAIT_TIMEOUT'); assert.equal(result.lastError, undefined);
   assert.equal((result.state as any).packageName, 'dev.example.app');
+  assert.equal((result.state as any).snapshotId, 's-2');
 });
 
 for (const code of ['NO_DEVICE', 'CONTROL_EXPIRED', 'DEVICE_LOCKED', 'READ_ONLY', 'PACKAGE_BLOCKED', 'NOTIFICATIONS_DISABLED', 'OWNER_AUTHORIZATION', 'ACCESSIBILITY_DISABLED', 'WINDOW_OBSCURED']) {
