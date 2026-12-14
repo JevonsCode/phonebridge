@@ -60,6 +60,10 @@ async function fixtureBundle(base, name) {
   for (const file of ['server.mjs', 'network.mjs', 'network-transaction.mjs', 'configuration-lock.mjs', 'launcher-maintenance.mjs', 'recover-client-claim.ps1']) await copyFile(join(root, 'desktop', file), join(bundle, 'desktop', file));
   await writeFile(join(bundle, 'bridge', 'package.json'), '{"type":"module"}');
   await writeFile(join(bundle, 'bridge', 'dist', 'credentials.js'), 'export const credentialPath=()=>process.env.PHONEBRIDGE_CREDENTIAL_FILE; export const loadOrCreateSavedToken=async()=>"isolated-test-token";');
+  // This isolated upgrade fixture has no network relay. The production dashboard
+  // imports its settings at startup even before the owner has configured one.
+  await writeFile(join(bundle, 'bridge', 'dist', 'relay-settings.js'),
+    'export class RelaySettings { status={state:"off",baseUrl:""}; async load(){} qr(){} close(){} }');
   await writeFile(join(bundle, 'bridge', 'dist', 'pairing.js'), 'export const pairingUri=()=>"test-pairing";');
   await writeFile(join(bundle, 'bridge', 'node_modules', 'qrcode', 'lib', 'index.js'), 'export default {toDataURL:async()=>"data:image/png;base64,TEST"};');
   return bundle;

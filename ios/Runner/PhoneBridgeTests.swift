@@ -12,7 +12,7 @@ final class PhoneBridgeTests: XCTestCase {
     }
     let session = PhoneSession(bundle: target, actions: env["PB_ACTIONS"] == "1")
     let invitation = Invitation(secret: key)
-    let link = try PhoneLink(url: url, room: env["PB_ROOM"])
+    let link = try PhoneLink(url: url, room: env["PB_ROOM"], cellular: env["PB_CELLULAR"] == "1")
     defer { link.close() }
     try await link.send(invitation.proof)
     let cipher = try await invitation.accept(link.receive())
@@ -28,7 +28,7 @@ final class PhoneBridgeTests: XCTestCase {
         reply["error"] = ["code": error.code, "message": error.message]
       } catch {
         reply["error"] = [
-          "code": "WINDOW_CHANGED", "message": "Observe the iPhone again before acting.",
+          "code": "WINDOW_CHANGED", "message": "Observe the device again before acting.",
         ]
       }
       try await link.send(cipher.seal(reply))

@@ -12,6 +12,7 @@ type PhoneOptions = {
   token: string;
   deviceId: string;
   family?: 'iPhone' | 'iPad';
+  cellular?: boolean;
   bundle: string;
   actions: boolean;
   relay?: RelayProfile;
@@ -176,7 +177,7 @@ export async function openIPhoneSession(opts: PhoneOptions) {
                 type: 'hello',
                 protocol: 2,
                 deviceId: opts.deviceId,
-                device: opts.family === 'iPad' ? 'iPad · Wi-Fi' : 'iPhone · Wi-Fi',
+                device: [opts.family === 'iPad' ? 'iPad' : 'iPhone', opts.cellular ? 'Cellular' : opts.relay ? 'Relay' : 'Wi-Fi'].join(' · '),
                 readOnly: !opts.actions,
                 capabilities: [
                   'ios',

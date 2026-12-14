@@ -1,18 +1,28 @@
 # PhoneBridge 的 iPhone 和 iPad 无线测试（实验功能）
 
-本功能面向机主授权的 iPhone 和 iPad 真机测试。Mac 通过 Xcode 启动一个 UI 测试程序，再由手机通过 Wi-Fi 连接 PhoneBridge。普通 iOS App 的无障碍接口无法提供任意跨应用操作。这个版本一次只接入一台 iOS 或 iPadOS 设备和一个指定 App，可以同时保留 Android 设备。
+本功能面向机主授权的 iPhone 和 iPad 真机测试。Mac 通过 Xcode 启动一个 UI 测试程序，再由设备通过 Wi-Fi 直连，或通过 Wi-Fi、移动数据访问加密中继。普通 iOS App 的无障碍接口无法提供任意跨应用操作。这个版本一次只接入一台 iOS 或 iPadOS 设备和一个指定 App，可以同时保留 Android 设备。
 
-## 准备 Mac 和手机
+## 先选连接方式
 
-1. 使用运行完整 Xcode 的 Mac 和 运行 iOS 17 或更新版本的 iPhone，或运行 iPadOS 17 或更新版本的 iPad。Xcode 需要支持该 iOS 版本。首次使用请先完成 Xcode 自身的安装和许可设置。
-2. 通过数据线连接并解锁设备，由机主在手机上确认信任。用 Xcode 的 Device Hub 或 Devices and Simulators 完成配对。Xcode 27 搭配 iOS 27 也可从 Device Hub 选择 Pair Nearby Device。
-3. 真机测试需要手机开启开发者模式。涉及重启、设备密码或公司设备管理策略的步骤由机主处理。
+| 目标 | 设备端的设置 | 条件 |
+| --- | --- | --- |
+| 同一 Wi-Fi，完全拔线 | 关闭中继 | Xcode 无线连接可用，设备能访问所选的 Mac 地址 |
+| 测试数据走中继 | 开启「使用已配置的中继」 | 双端都能访问 WSS 服务。设备按系统路由选择网络，可能使用移动数据 |
+| 只让测试数据走蜂窝网络 | 再开启「中继仅用移动数据」 | 设备有可用的移动数据套餐。此模式无法使用蜂窝网络时会失败，不回退到 Wi-Fi |
+
+Xcode 负责启动和维持 UI 测试。中继只传送 PhoneBridge 指令和结果。若设备离开 Mac 所在网络，只有 4G 或 5G 而 Xcode 已无法访问它，就无法从 Mac 新启动一次测试，已有会话也可能中断。请保留 Xcode 无线连接。切换网络后如已断线，应重新连接、读取界面并核对上次操作结果。程序不会重发未确认的操作。
+
+## 准备 Mac 和设备
+
+1. 准备安装了完整 Xcode 的 Mac 和一台 iOS 17 或 iPadOS 17 及以上版本的设备。Xcode 需要支持该 iOS 版本。首次使用请先完成 Xcode 自身的安装和许可设置。
+2. Xcode 27 搭配 iOS 或 iPadOS 27 及以上版本时，可在 Device Hub 选择 Pair Nearby Device，按提示无线配对。旧版首次配对时请用数据线连接并解锁设备，由机主确认信任。
+3. 真机测试需要手机开启开发者模式。涉及重启、设备密码或设备管理策略的步骤由机主处理。
 4. 使用已有 Apple Development 签名身份和匹配的描述文件。首次配置时，在自己的可写副本打开 `ios/PhoneBridge.xcodeproj`，选择 PhoneBridgeUITests 目标的 Signing & Capabilities，确认开发团队及签名可用。目标标识符使用 `dev.phonebridge.ios.Team$(DEVELOPMENT_TEAM).PhoneBridgeUITests`，Xcode 会为 UI 测试生成 Runner。不要把实名、签名材料、团队 ID 或设备号写回仓库。PhoneBridge 不代办注册或申请权限，不启用自动申请描述文件的命令行选项。
-5. 先确认 Xcode 拔线后仍能找到这台手机。无线启动依赖两台设备之间的网络发现与连接，建议在允许设备互访、支持 IPv6 的同一 Wi-Fi 上测试。也可以保留 USB 供 Xcode 启动，手机的 PhoneBridge 数据连接仍限定走 Wi-Fi。拔线会中断某些正在运行的 Xcode 测试，请在完成无线配对后拔线，再开始新的会话。
+5. 要无线操作，先让设备和 Mac 加入允许互访、支持 IPv6 的同一 Wi-Fi，拔线后在 Xcode 确认设备可用，再发起新的会话。仅在手机上确认信任不等于已完成 Xcode 配对。
 
 ## 连接与操作
 
-1. 在 Mac 的 PhoneBridge 连接页找到 **iPhone / iPad · Wi-Fi**，点击 **查找设备**。设备名称后的短码由本机生成。USB 或 Wi-Fi 标签反映 Xcode 的连接方式。
+1. 在 Mac 的 PhoneBridge 连接页找到 **iPhone / iPad**，点击 **查找设备**。设备名称后的短码由本机生成。USB 或 Wi-Fi 标签反映 Xcode 的连接方式。
 2. 选择已配对的真机，填写 10 位 Apple Team ID，以及要测试的 App 的 Bundle ID。请全屏打开目标 App，iPad 上请退出分屏和多窗口模式，避免停在登录、付款或隐私页面。
 3. 先点 **只读连接**。手机如弹出本地网络提示，由机主决定是否允许。等设备列表显示已连接，在 AI 侧先调用 `phone_list_devices`，选择能力列表中含 `ios` 的设备，再调用 `phone_acquire_control` 和 `phone_state`。确认返回的 `packageName` 与指定 App 一致。
 4. 需要手势时先停止只读会话，打开 **允许本次操作** 并重新连接。新会话要重新获取控制权，复用当前任务的 `taskHandle`。观察界面后再操作，操作后重新读取。工作结束调用 `phone_release_control`，点击 Mac 上的 **停止**。

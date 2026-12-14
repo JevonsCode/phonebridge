@@ -5,6 +5,14 @@ import Foundation
 @main
 struct Loopback {
     static func main() async throws {
+        let local = try PhoneLink.route(relay: false, cellular: false)
+        let automatic = try PhoneLink.route(relay: true, cellular: false)
+        let mobile = try PhoneLink.route(relay: true, cellular: true)
+        precondition(local == .wifi && automatic == nil && mobile == .cellular)
+        do {
+            _ = try PhoneLink.route(relay: false, cellular: true)
+            preconditionFailure("Unencrypted transport over mobile must be rejected")
+        } catch LinkError.invalid {}
         let env = ProcessInfo.processInfo.environment
         let link = try PhoneLink(url: URL(string: env["PB_URL"]!)!, room: nil)
         defer { link.close() }

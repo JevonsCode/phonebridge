@@ -72,7 +72,7 @@ export async function listPhones(token) {
   );
   return physicalPhones(JSON.parse(stdout), token);
 }
-export function launchSpec({ path, work, phone, team, bundle, actions, invitation }) {
+export function launchSpec({ path, work, phone, team, bundle, actions, invitation, cellular = false }) {
   const flags = [
     '-project',
     join(path, 'PhoneBridge.xcodeproj'),
@@ -96,7 +96,7 @@ export function launchSpec({ path, work, phone, team, bundle, actions, invitatio
   const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8' };
   for (const name of ['HOME', 'USER', 'LOGNAME', 'TMPDIR'])
     if (process.env[name]) env[name] = process.env[name];
-  for (const [k, v] of Object.entries({ ...invitation, PB_APP: bundle, PB_ACTIONS: actions ? '1' : '0' }))
+  for (const [k, v] of Object.entries({ ...invitation, PB_CELLULAR: cellular ? '1' : '0', PB_APP: bundle, PB_ACTIONS: actions ? '1' : '0' }))
     if (typeof v === 'string') env['TEST_RUNNER_' + k] = v;
   return { flags, env };
 }
@@ -126,7 +126,7 @@ export class IPhoneManager {
       state: this.#state,
       phones: this.#phones.map(({ udid, ...phone }) => phone),
       ...(current
-        ? { deviceId: current.id, bundle: current.bundle, actions: current.actions, viaRelay: current.viaRelay }
+        ? { deviceId: current.id, bundle: current.bundle, actions: current.actions, viaRelay: current.viaRelay, cellular: current.cellular }
         : {}),
       relayRoomId: this.profile()?.roomId,
     };
@@ -147,11 +147,13 @@ export class IPhoneManager {
       this.#state = phones ? 'scanned' : 'xcode';
       return;
     }
-    const { id, bundle, team, actions, viaRelay = false } = body;
+    const { id, bundle, team, actions, viaRelay = false, cellular = false } = body;
     if (
       body.action !== 'start' ||
       typeof actions !== 'boolean' ||
       typeof viaRelay !== 'boolean' ||
+      typeof cellular !== 'boolean' ||
+      (cellular && !viaRelay) ||
       !validBundle(bundle) ||
       typeof team !== 'string' ||
       !/^[A-Z0-9]{10}$/.test(team) ||
@@ -162,7 +164,7 @@ export class IPhoneManager {
     if (viaRelay && (!profile || profile.roomId !== body.roomId))
       throw new Error('Review the current iOS relay room.');
     ++this.#scan;
-    const s = (this.#current = { id, bundle, actions, viaRelay, cancel: new AbortController() });
+    const s = (this.#current = { id, bundle, actions, viaRelay, cellular, cancel: new AbortController() });
     const fail = (reason) => {
       if (this.#current === s) this.stop(reason);
     };
@@ -191,6 +193,7 @@ export class IPhoneManager {
           token: this.token,
           deviceId: phone.id,
           family: phone.family,
+          cellular,
           bundle,
           actions,
           relay: profile,
@@ -205,7 +208,7 @@ export class IPhoneManager {
           },
         });
         if (s.cancel.signal.aborted) return;
-        const { flags, env } = launchSpec({ path, work, phone, team, bundle, actions, invitation });
+        const { flags, env } = launchSpec({ path, work, phone, team, bundle, actions, invitation, cellular });
         const child = (s.child = this.run('/usr/bin/xcodebuild', flags, {
           cwd: work,
           env,

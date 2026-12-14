@@ -82,13 +82,25 @@ final class CipherSession {
 final class PhoneLink {
   private let connection: NWConnection
   private let queue = DispatchQueue(label: "dev.phonebridge.wifi")
-  init(url: URL, room: String?) throws {
+  // Only an explicitly configured TLS relay may use mobile data.
+  // Local peer traffic must stay on Wi-Fi even when the mobile route is better.
+  static func route(relay: Bool, cellular: Bool) throws -> NWInterface.InterfaceType? {
+    if cellular && !relay { throw LinkError.invalid }
+    if cellular { return .cellular }
+    return relay ? nil : .wifi
+  }
+
+  init(url: URL, room: String?, cellular: Bool = false) throws {
     guard (url.scheme == "ws" && room == nil) || (url.scheme == "wss" && room != nil) else {
       throw LinkError.invalid
     }
     let parameters: NWParameters = room == nil ? .tcp : .tls
+    let route = try Self.route(relay: room != nil, cellular: cellular)
     #if os(iOS) && !targetEnvironment(simulator)
-      parameters.requiredInterfaceType = .wifi
+      if let route { parameters.requiredInterfaceType = route }
+    #else
+      // A simulator has no mobile interface. Never report cellular success on it.
+      if cellular { throw LinkError.invalid }
     #endif
     let ws = NWProtocolWebSocket.Options()
     ws.autoReplyPing = true

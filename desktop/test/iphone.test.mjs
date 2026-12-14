@@ -127,7 +127,8 @@ test(
         session = options;
         return { PB_SESSION: 'one-time-secret', PB_URL: 'ws://127.0.0.1/iphone' };
       },
-      run: () => {
+      run: (_path, _argv, { env }) => {
+        assert.equal(env.TEST_RUNNER_PB_CELLULAR, session.relay ? '1' : '0');
         child = Object.assign(new EventEmitter(), {
           stdout: new PassThrough(),
           stderr: new PassThrough(),
@@ -143,7 +144,9 @@ test(
     await manager.command({ action: 'scan' });
     const roomId = manager.status.relayRoomId;
     assert.notEqual(roomId, 'b'.repeat(64));
-    await manager.command({ ...opts, viaRelay: true, roomId });
+    await assert.rejects(manager.command({ ...opts, cellular: true }));
+    await manager.command({ ...opts, viaRelay: true, roomId, cellular: true });
+    assert.equal(manager.status.cellular, true);
     assert.equal(session.actions, false);
     assert.equal(session.relay.roomId, roomId);
     session.onConnected();

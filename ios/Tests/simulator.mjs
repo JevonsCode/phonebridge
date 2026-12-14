@@ -91,6 +91,14 @@ try {
   await command('tap', { selector: { resourceId: 'increment' } });
   assert.equal(text(await state(), 'status'), 'Count 1');
   console.log('Screenshot and tap passed. Counter changed from 0 to 1.');
+  // Device points and compressed image pixels differ on Retina displays.
+  const image = await command('screenshot');
+  const [left, top, right, bottom] = first.nodes.find(n => n.resourceId === 'increment').bounds;
+  await command('tap', { screenshotId: image.screenshotId,
+    imageX: Math.round((left + right) * image.width / (2 * image.screenWidth)),
+    imageY: Math.round((top + bottom) * image.height / (2 * image.screenHeight)) });
+  assert.equal(text(await state(), 'status'), 'Count 2');
+  console.log('Scaled screenshot tap passed. Counter changed from 1 to 2.');
   const x = Math.round(first.screenWidth / 2);
   await command('swipe', { x1: x, x2: x, y1: Math.floor(first.screenHeight * 0.78),
     y2: Math.floor(first.screenHeight * 0.45), durationMs: 170 });

@@ -21,7 +21,7 @@ class _IPhonePanelState extends State<IPhonePanel> {
   final team = TextEditingController();
   final bundle = TextEditingController();
   String? selection;
-  bool allowActions = false, useRelay = false;
+  bool allowActions = false, useRelay = false, cellular = false;
 
   @override
   void dispose() {
@@ -37,6 +37,7 @@ class _IPhonePanelState extends State<IPhonePanel> {
         oldWidget.status['relayRoomId'] != widget.status['relayRoomId']) {
       allowActions = false;
       useRelay = false;
+      cellular = false;
     }
   }
 
@@ -52,8 +53,8 @@ class _IPhonePanelState extends State<IPhonePanel> {
         'Signing and starting the test runner. Keep the device unlocked.',
       ),
       'waiting' => t(
-        '正在等待设备 通过 Wi-Fi 连接。',
-        'Waiting for the device over Wi-Fi.',
+        '正在等待设备建立加密连接。',
+        'Waiting for the encrypted device connection.',
       ),
       'connected' => t(
         '已连接。请让所选 App 保持在前台。',
@@ -80,8 +81,8 @@ class _IPhonePanelState extends State<IPhonePanel> {
         'Check the relay certificate and iOS room.',
       ),
       'network' || 'timeout' => t(
-        '未收到设备响应。请检查本地网络访问和 Wi-Fi 互通。',
-        'No response. Check Local Network access and Wi-Fi connectivity.',
+        '未收到设备响应。请检查所选网络、中继和 Xcode 连接。',
+        'No response. Check the network, relay and Xcode connection.',
       ),
       'hub' => t(
         '电脑服务不可用或设备已断开。',
@@ -93,20 +94,20 @@ class _IPhonePanelState extends State<IPhonePanel> {
       ),
       'expired' => t('一小时会话已结束。', 'The one-hour session ended.'),
       'disconnected' => t(
-        '连接已断开，未重试操作。',
-        'Disconnected. No actions were replayed.',
+        '连接已断开。未重发操作，请重连后先核对界面。',
+        'Disconnected. No actions were replayed. Check the screen after reconnecting.',
       ),
       'runner' || 'protocol' => t(
         '测试程序未能运行。请在 Xcode 查看设备与签名状态。',
         'Check device readiness and signing in Xcode.',
       ),
       'scanned' when !found => t(
-        '未找到 iPhone 或 iPad。请接线、解锁并在 Xcode 中配对。',
-        'No iPhone or iPad found. Connect by cable, unlock and pair in Xcode.',
+        '未找到 iPhone 或 iPad。请解锁设备，确认 Xcode 已配对且设备可用。',
+        'Unlock the device and check that it is paired and available in Xcode.',
       ),
       _ => t(
-        '用 Xcode 配对后，可通过 Wi-Fi 操作指定 App。',
-        'Pair in Xcode to control one app over Wi-Fi.',
+        'Xcode 需保持连接。可通过 Wi-Fi 或中继测试一个指定 App。',
+        'Keep Xcode connected to test one app over Wi-Fi or a relay.',
       ),
     };
   }
@@ -155,16 +156,14 @@ class _IPhonePanelState extends State<IPhonePanel> {
             const SizedBox(width: 10),
             const Expanded(
               child: Text(
-                'iPhone / iPad · Wi-Fi',
+                'iPhone / iPad',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
               ),
             ),
             OutlinedButton(
               key: Key(active ? 'iphone-stop' : 'iphone-scan'),
               onPressed: !enabled ? null : () => send(active ? 'stop' : 'scan'),
-              child: Text(
-                active ? t('停止', 'Stop') : t('查找设备', 'Find devices'),
-              ),
+              child: Text(active ? t('停止', 'Stop') : t('查找设备', 'Find devices')),
             ),
           ],
         ),
@@ -181,7 +180,12 @@ class _IPhonePanelState extends State<IPhonePanel> {
               data['actions'] == true
                   ? t('可操作', 'Actions enabled')
                   : t('只读', 'Read only'),
-              data['viaRelay'] == true ? t('中继', 'Relay') : t('直连', 'Direct'),
+              if (data['cellular'] == true)
+                t('移动数据中继', 'Cellular relay')
+              else if (data['viaRelay'] == true)
+                t('中继', 'Relay')
+              else
+                t('Wi-Fi 直连', 'Direct Wi-Fi'),
             ].join('  ·  '),
           ),
         ] else if (phones.isNotEmpty) ...[
@@ -212,6 +216,7 @@ class _IPhonePanelState extends State<IPhonePanel> {
                 ? null
                 : (v) => setState(() {
                     selection = v;
+                    cellular = false;
                     allowActions = false;
                   }),
           ),
@@ -259,15 +264,35 @@ class _IPhonePanelState extends State<IPhonePanel> {
               onChanged: enabled
                   ? (v) => setState(() {
                       useRelay = v;
+                      cellular = false;
                       allowActions = false;
                     })
                   : null,
             ),
-            if (useRelay)
+            if (useRelay) ...[
+              SwitchListTile.adaptive(
+                key: const Key('iphone-cellular'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(t('中继仅用移动数据', 'Use cellular only for the relay')),
+                subtitle: Text(
+                  t(
+                    '关闭时由系统选择 Wi-Fi 或移动数据。可能产生流量费用。测试期间需保持 Xcode 连接。',
+                    'Off uses the system network, including mobile data. Data charges may apply. Keep Xcode connected throughout the test.',
+                  ),
+                ),
+                value: cellular,
+                onChanged: enabled
+                    ? (v) => setState(() {
+                        cellular = v;
+                        allowActions = false;
+                      })
+                    : null,
+              ),
               SelectableText(
                 'iOS Room ID  ·  $room',
                 style: const TextStyle(fontSize: 12, color: muted),
               ),
+            ],
           ],
           SwitchListTile.adaptive(
             key: const Key('iphone-actions'),
@@ -289,7 +314,10 @@ class _IPhonePanelState extends State<IPhonePanel> {
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
               key: const Key('iphone-start'),
-              icon: const Icon(Icons.wifi_rounded, size: 18),
+              icon: Icon(
+                useRelay ? Icons.cloud_outlined : Icons.wifi_rounded,
+                size: 18,
+              ),
               onPressed: !enabled || !valid
                   ? null
                   : () => send('start', {
@@ -299,6 +327,7 @@ class _IPhonePanelState extends State<IPhonePanel> {
                       'actions': allowActions,
                       'viaRelay': useRelay,
                       if (useRelay) 'roomId': room,
+                      if (useRelay && cellular) 'cellular': true,
                     }),
               label: Text(
                 allowActions

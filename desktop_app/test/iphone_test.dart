@@ -84,6 +84,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(key('start'));
       expect(controller.commands.last['roomId'], '1' * 64);
+      expect(controller.commands.last['cellular'], isNull);
+      await tester.tap(key('actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('cellular'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('start'));
+      expect(controller.commands.last['cellular'], true);
+      expect(controller.commands.last['actions'], false);
       await render({
         ...data,
         'state': 'connected',

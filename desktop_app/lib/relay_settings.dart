@@ -96,8 +96,8 @@ class _RelaySettingsState extends State<RelaySettings> {
         const SizedBox(height: 10),
         Text(
           t(
-            '仅使用受信任的 WSS 服务。保存后请在中继端授权房间 ID，再扫码配对。中继模式需要保持电脑应用运行，一次可连接一台手机，不支持文件传输。',
-            'Use a trusted WSS service. Save, allow the room ID on the relay, then scan the new QR. Keep this app running. Relay mode supports one phone and no file transfers.',
+            'Wi-Fi 和移动网络都需能访问此 WSS 服务。保存后请在中继端授权房间 ID，再扫码配对。中继模式需要保持电脑应用运行，一次可连接一台手机，不支持文件传输。',
+            'Use a trusted WSS endpoint reachable on Wi-Fi or mobile data. Save, allow the room ID on the relay, then scan the new QR. Keep this app running. Relay mode supports one phone and no file transfers.',
           ),
         ),
         const SizedBox(height: 14),
