@@ -14,9 +14,11 @@ final class PhoneBridgeTests: XCTestCase {
       url: url, key: key, room: env["PB_ROOM"], cellular: env["PB_CELLULAR"] == "1"
     ) {
       let session = PhoneSession(bundle: target, actions: env["PB_ACTIONS"] == "1")
-      return { request in
+      return { request, link in
         do {
-          return ["result": try session.run(request)]
+          return ["result": try session.run(request, on: link)]
+        } catch let error as LinkError {
+          throw error
         } catch let error as PhoneFailure {
           return ["error": ["code": error.code, "message": error.message]]
         } catch {

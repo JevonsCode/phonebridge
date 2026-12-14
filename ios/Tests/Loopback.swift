@@ -18,13 +18,17 @@ struct Loopback {
         try await PhoneLink.serve(url: URL(string: env["PB_URL"]!)!, key: env["PB_SESSION"]!,
                                   room: env["PB_ROOM"], cellular: false) {
             var observations = 0
-            return { input in
+            return { input, _ in
                 guard let method = input["method"] as? String else { throw LinkError.invalid }
                 switch method {
                 case "state":
                     observations += 1
                     return ["result": ["packageName":"example.app","nodes":[],"truncated":false,
                                       "actions":actions, "observations":observations] as [String:Any]]
+                case "set_text":
+                    // Stand in for XCTest waiting synchronously for the keyboard.
+                    Thread.sleep(forTimeInterval: 2)
+                    return ["result":["performed":true]]
                 case "tap":
                     guard let params = input["params"] as? [String:Any], params["x"] as? Int == 25,
                         (input["scope"] as? String)?.isEmpty == false else { throw LinkError.invalid }

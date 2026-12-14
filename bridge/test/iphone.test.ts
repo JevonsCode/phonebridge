@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
+import { acceptDevice } from '../src/relay-session.js';
 import { createRelayServer } from '../src/relay-server.js';
 import { relayProfile } from '../src/pairing.js';
 import { PhoneHub } from '../src/hub.js';
@@ -93,6 +94,40 @@ test(
       ['swiftc', join(ios, 'Runner/Channel.swift'), join(ios, 'Tests/Loopback.swift'), '-o', bin],
       { timeout: 42000 }
     );
+    await t.test('WebSocket heartbeats continue while the UI actor is blocked', async (t) => {
+      const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+      await once(server, 'listening');
+      const address = server.address();
+      assert(address && typeof address !== 'string');
+      const secret = randomBytes(32).toString('base64url');
+      const connected = once(server, 'connection');
+      const child = spawn(bin, [], {
+        env: { PB_SESSION: secret, PB_URL: 'ws://127.0.0.1:' + address.port },
+        stdio: 'ignore',
+      });
+      t.after(() => {
+        child.kill();
+        server.clients.forEach(s => s.terminate());
+        server.close();
+      });
+      const [socket] = (await connected) as [WebSocket];
+      const receive = async () => String((await once(socket, 'message'))[0]);
+      const cipher = acceptDevice(secret, await receive());
+      socket.send(cipher.proof);
+      assert.equal(JSON.parse(cipher.open(await receive()).slice(1)).type, 'ready');
+      let pongs = 0;
+      socket.on('pong', () => { pongs++; });
+      const completed = receive();
+      socket.send(cipher.seal('M{"method":"set_text","id":"test"}'));
+      // The desktop may also send its encrypted probes during this command.
+      socket.send(cipher.seal('M{"type":"ping"}'));
+      const timer = setInterval(() => socket.ping(), 150);
+      t.after(() => clearInterval(timer));
+      const reply = JSON.parse(cipher.open(await completed).slice(1));
+      assert.equal(reply.id, 'test');
+      assert(reply.result.performed);
+      assert(pongs >= 2, 'The relay must receive multiple pongs before the UI finishes');
+    });
     const token = randomBytes(32).toString('base64url'),
       deviceId = randomUUID();
     const hub = new PhoneHub({ token, port: 0, timeoutMs: 3500, journal: new MemoryOperationJournal() });

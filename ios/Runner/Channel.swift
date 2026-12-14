@@ -80,6 +80,8 @@ final class CipherSession {
 }
 
 final class PhoneLink {
+  private typealias Inbox = AsyncThrowingStream<String, Error>
+  private var reader: Inbox.Iterator
   private let connection: NWConnection
   private let queue = DispatchQueue(label: "dev.phonebridge.wifi")
   // Only an explicitly configured TLS relay may use mobile data.
@@ -108,7 +110,12 @@ final class PhoneLink {
     if let room { ws.setAdditionalHeaders([("Authorization", "Bearer " + room)]) }
     parameters.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
     connection = NWConnection(to: .url(url), using: parameters)
+    // One request, up to two encrypted probes and a stop may be in flight.
+    // Never allow a peer to build an unbounded backlog of UI commands.
+    let inbox = Inbox.makeStream(bufferingPolicy: .bufferingOldest(4))
+    reader = inbox.stream.makeAsyncIterator()
     connection.start(queue: queue)
+    Self.readNext(connection, inbox.continuation)
   }
   // Access the watchdog on the same actor as the receive loop. It also
   // bounds a connection that Network.framework leaves in the waiting state.
@@ -134,36 +141,46 @@ final class PhoneLink {
         })
     }
   }
-  func receive() async throws -> String {
-    while true {
-      let value: String? = try await withCheckedThrowingContinuation { continuation in
-        connection.receiveMessage { data, context, complete, error in
-          guard error == nil, complete,
-            let info = context?.protocolMetadata(definition: NWProtocolWebSocket.definition)
-              as? NWProtocolWebSocket.Metadata
-          else {
-            return continuation.resume(throwing: LinkError.closed)
-          }
-          if info.opcode == .ping || info.opcode == .pong {
-            return continuation.resume(returning: nil)
-          }
-          guard info.opcode == .text, let data, data.count <= 131072,
-            let value = String(data: data, encoding: .utf8)
-          else {
-            return continuation.resume(throwing: LinkError.closed)
-          }
-          continuation.resume(returning: value)
+  // Network.framework needs an outstanding receive to keep replying to
+  // WebSocket pings. XCTest can block the main actor while a keyboard opens.
+  // Drain frames on the connection queue, leaving decryption and all command
+  // handling strictly serial on the caller. Never drop or reorder ciphertext.
+  private static func readNext(_ socket: NWConnection, _ inbox: Inbox.Continuation) {
+    socket.receiveMessage { data, context, complete, error in
+      guard error == nil, complete,
+        let info = context?.protocolMetadata(definition: NWProtocolWebSocket.definition)
+          as? NWProtocolWebSocket.Metadata
+      else {
+        inbox.finish(throwing: LinkError.closed)
+        socket.cancel()
+        return
+      }
+      if info.opcode != .ping && info.opcode != .pong {
+        guard info.opcode == .text, let data, data.count <= 131072,
+          let value = String(data: data, encoding: .utf8),
+          case .enqueued = inbox.yield(value)
+        else {
+          inbox.finish(throwing: LinkError.closed)
+          socket.cancel()
+          return
         }
       }
-      if let value { return value }
+      readNext(socket, inbox)
     }
+  }
+  func requireOpen() throws {
+    guard case .ready = connection.state else { throw LinkError.closed }
+  }
+  func receive() async throws -> String {
+    guard let frame = try await reader.next() else { throw LinkError.closed }
+    return frame
   }
 }
 
 // Reuse only the invitation while this test is running. Each accepted connection
 // builds its own handler, so previous observations and action IDs cannot survive.
 extension PhoneLink {
-  typealias Handler = @MainActor ([String: Any]) throws -> [String: Any]
+  typealias Handler = @MainActor ([String: Any], PhoneLink) throws -> [String: Any]
   @MainActor static func serve(
     url: URL, key: String, room: String?, cellular: Bool,
     makeHandler: @MainActor () -> Handler
@@ -187,8 +204,11 @@ extension PhoneLink {
         while !Task.isCancelled {
           link.arm(30)
           let request = try await cipher.open(link.receive())
+          // The desktop sends stop immediately before closing. Honor a
+          // buffered stop, but never dispatch a UI action on a closed link.
+          if request["type"] as? String == "stop" { return }
+          try link.requireOpen()
           if let kind = request["type"] as? String {
-            if kind == "stop" { return }
             guard kind == "ping" else { throw LinkError.invalid }
             try await link.send(cipher.seal(["type": "pong"]))
             continue
@@ -199,7 +219,7 @@ extension PhoneLink {
           // watchdog just outside the Hub's 45s typing budget. Ordinary
           // commands and idle connections retain the 30s limit.
           link.arm(request["method"] as? String == "set_text" ? 50 : 30)
-          var response = try respond(request)
+          var response = try respond(request, link)
           response["id"] = id
           try await link.send(cipher.seal(response))
         }

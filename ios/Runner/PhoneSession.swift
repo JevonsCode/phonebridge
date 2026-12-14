@@ -234,7 +234,7 @@ final class PhoneSession {
     ]
   }
 
-  func run(_ request: [String: Any]) throws -> [String: Any] {
+  func run(_ request: [String: Any], on link: PhoneLink) throws -> [String: Any] {
     guard let method = request["method"] as? String, let p = request["params"] as? [String: Any],
       let newScope = request["scope"] as? String, let deadline = request["deadline"] as? Double
     else { throw unsupported }
@@ -244,6 +244,8 @@ final class PhoneSession {
       scope = newScope
     }
     func inTime(_ limit: Double? = nil) throws {
+      // A connection can close while XCTest focuses the field.
+      try link.requireOpen()
       guard Date().timeIntervalSince1970 * 1000 < min(deadline, limit ?? deadline) else {
         throw PhoneFailure("TIMEOUT", "iOS command expired. Observe the app before continuing.")
       }
