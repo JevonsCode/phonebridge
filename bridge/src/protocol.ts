@@ -31,9 +31,10 @@ export const schemas = {
 } as const;
 export type Method = keyof typeof schemas;
 
-// XCTest may need to bring up the keyboard and wait for its first animation.
+// First-time keyboard activation can block XCTest for over 23 seconds.
+// This includes time for readback and stays below the 60-second control lease.
 // Keep ordinary command timeouts and Android input unchanged.
-export const iosTextTimeoutMs = 27000;
+export const iosTextTimeoutMs = 45000;
 export function commandTimeoutMs(method: Method, capabilities: readonly string[]) {
   return method === 'set_text' && capabilities.includes('ios') ? iosTextTimeoutMs : 15000;
 }

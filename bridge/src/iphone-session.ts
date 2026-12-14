@@ -85,8 +85,12 @@ export class IPhoneControl {
     }
     if (this.owner) this.expires = now + 60000;
     this.pending = { id, method };
-    const deadline = now + (method === 'set_text' ? iosTextTimeoutMs - 5000 : 12000);
-    return { request: { id, method, params, scope: this.owner ?? '', deadline } };
+    // Keep the usual freshness check before tapping the field. The longer
+    // deadline is only for the focused field. Reserve 10s for typing and reply.
+    const timing = method === 'set_text'
+      ? { focusDeadline: now + 12000, deadline: now + iosTextTimeoutMs - 10000 }
+      : { deadline: now + 12000 };
+    return { request: { id, method, params, scope: this.owner ?? '', ...timing } };
   }
   reply(message: Reply) {
     if (!this.pending || message?.id !== this.pending.id || !!message.result === !!message.error)

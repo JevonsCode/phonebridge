@@ -243,12 +243,13 @@ final class PhoneSession {
       editingField = nil
       scope = newScope
     }
-    func inTime() throws {
-      guard Date().timeIntervalSince1970 * 1000 < deadline else {
-        throw PhoneFailure("TIMEOUT", "Expired iOS command. Check both device clocks.")
+    func inTime(_ limit: Double? = nil) throws {
+      guard Date().timeIntervalSince1970 * 1000 < min(deadline, limit ?? deadline) else {
+        throw PhoneFailure("TIMEOUT", "iOS command expired. Observe the app before continuing.")
       }
     }
-    try inTime()
+    let focusDeadline = request["focusDeadline"] as? Double
+    try inTime(focusDeadline)
     let reading = method == "state" || method == "screenshot"
     guard reading || (actions && !scope.isEmpty) else {
       throw PhoneFailure("READ_ONLY", "This session is read-only.")
@@ -334,6 +335,9 @@ final class PhoneSession {
         else {
           throw PhoneFailure("UNSUPPORTED", "Select an empty, non-secure text field.")
         }
+        // Late delivery must not focus a field. Only the wait for the
+        // keyboard and the verified original field get the extra time.
+        try inTime(focusDeadline)
         element.tap()
         editingField = (element, node)
         try ready(allowEditing: true)

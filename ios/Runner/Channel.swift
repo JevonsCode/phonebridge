@@ -194,6 +194,11 @@ extension PhoneLink {
             continue
           }
           guard let id = request["id"] as? String else { throw LinkError.invalid }
+          // Receiving the request may have already used part of the idle
+          // timeout. A cold keyboard can block the main actor. Keep this
+          // watchdog just outside the Hub's 45s typing budget. Ordinary
+          // commands and idle connections retain the 30s limit.
+          link.arm(request["method"] as? String == "set_text" ? 50 : 30)
           var response = try respond(request)
           response["id"] = id
           try await link.send(cipher.seal(response))

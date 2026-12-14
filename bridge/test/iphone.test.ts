@@ -237,16 +237,19 @@ test('only iOS typing gets extra time for the keyboard, with a bounded action de
   assert.equal(commandTimeoutMs('tap', ['ios']), 15000);
   assert.equal(commandTimeoutMs('set_text', []), 15000);
   const budget = commandTimeoutMs('set_text', ['ios']);
-  assert.equal(budget, 27000);
+  assert.equal(budget, 45000);
   const phone = new IPhoneControl(true, 'example.app');
   phone.command(acquire, 0);
   const request = { id: 'entry', method: 'set_text', params: { nodeId: 'row', text: 'hello' }, controlId: first };
   const next = phone.command(request, 1000);
   assert('request' in next);
-  assert.equal(next.request.deadline, 1000 + budget - 5000);
+  // The first iPad software keyboard can take over 23 seconds. Only allow
+  // that extra time after the field was selected promptly.
+  assert.equal(next.request.focusDeadline, 13000);
+  assert.equal(next.request.deadline, 1000 + budget - 10000);
   assert(phone.enteringText);
-  assert.equal(phone.command(tap, 18000).reply?.error?.code, 'BUSY');
+  assert.equal(phone.command(tap, 33000).reply?.error?.code, 'BUSY');
   phone.reply({ id: 'entry', result: { performed: true } });
   assert(!phone.enteringText);
-  assert.equal(phone.command(tap, 20000).request?.deadline, 32000);
+  assert.equal(phone.command(tap, 42000).request?.deadline, 54000);
 });
