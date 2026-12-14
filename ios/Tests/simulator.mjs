@@ -23,7 +23,7 @@ const devices = JSON.parse(sim('list', 'devices', 'available', '-j')).devices;
 const sdk = xcrun('--sdk', 'iphonesimulator', '--show-sdk-version');
 const choices = Object.entries(devices).flatMap(([runtime, models]) => {
   const version = runtime.split('iOS-')[1]?.replaceAll('-', '.');
-  if (!version || parseInt(version) < 17 || parseInt(version) > parseInt(sdk)) return [];
+  if (!version || !/^\d+(?:\.\d+)*$/.test(version) || parseInt(version) < 17 || parseInt(version) > parseInt(sdk)) return [];
   return models.filter(m => m.deviceTypeIdentifier?.includes('.' + family + '-'))
     .map(m => ({ runtime, type: m.deviceTypeIdentifier, version }));
 });
@@ -38,7 +38,7 @@ const app = join(work, 'Fixture.app');
 const token = randomBytes(32).toString('base64url');
 const deviceId = randomUUID();
 const cancel = new AbortController();
-const hub = new PhoneHub({ token, port: 0, timeoutMs: 15000, journal: new MemoryOperationJournal() });
+const hub = new PhoneHub({ token, port: 0, journal: new MemoryOperationJournal() });
 let udid, client, runner, exited;
 try {
   await mkdir(app);
@@ -52,6 +52,10 @@ try {
       <key>CFBundleName</key><string>Fixture</string>
       <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
       <key>UILaunchScreen</key><dict/>
+      <key>UIApplicationSceneManifest</key><dict>
+        <key>UIApplicationSupportsMultipleScenes</key><false/>
+        <key>UISceneConfigurations</key><dict/>
+      </dict>
       <key>UIRequiresFullScreen</key><true/>
       <key>MinimumOSVersion</key><string>17.0</string>
     </dict></plist>`);

@@ -4,14 +4,25 @@ import UIKit
 
 @main
 final class Fixture: UIResponder, UIApplicationDelegate {
+  func application(_ application: UIApplication,
+                   configurationForConnecting session: UISceneSession,
+                   options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let configuration = UISceneConfiguration(name: "Fixture", sessionRole: session.role)
+    configuration.delegateClass = FixtureScene.self
+    return configuration
+  }
+}
+
+final class FixtureScene: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
   private let value = UILabel()
   private var count = 0
 
-  func application(_ application: UIApplication,
-                   didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+             options connectionOptions: UIScene.ConnectionOptions) {
+    guard let scene = scene as? UIWindowScene else { return }
     let controller = UIViewController()
-    let window = UIWindow(frame: UIScreen.main.bounds)
+    let window = UIWindow(windowScene: scene)
     window.rootViewController = controller
     self.window = window
     let view = controller.view!
@@ -40,7 +51,6 @@ final class Fixture: UIResponder, UIApplicationDelegate {
     let swipe = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
     view.addGestureRecognizer(swipe)
     window.makeKeyAndVisible()
-    return true
   }
   @objc private func increment() {
     count += 1

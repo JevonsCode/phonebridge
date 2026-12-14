@@ -30,6 +30,14 @@ export const schemas = {
   launch_app: z.object({ packageName: z.string().regex(/^[a-zA-Z][\w]*(?:\.[a-zA-Z][\w]*)+$/).max(200) }).strict(),
 } as const;
 export type Method = keyof typeof schemas;
+
+// XCTest may need to bring up the keyboard and wait for its first animation.
+// Keep ordinary command timeouts and Android input unchanged.
+export const iosTextTimeoutMs = 27000;
+export function commandTimeoutMs(method: Method, capabilities: readonly string[]) {
+  return method === 'set_text' && capabilities.includes('ios') ? iosTextTimeoutMs : 15000;
+}
+
 export type Reply = { id: string; result?: Record<string, unknown>; error?: { code: string; message: string; details?: Record<string, unknown> } };
 export class BridgeError extends Error {
   constructor(public code: string, message: string, public status = 400, public details?: Record<string, unknown>) { super(message); }

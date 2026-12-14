@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { validateHubUrl } from './hub-url.js';
-import { BridgeError, type Method } from './protocol.js';
+import { BridgeError, iosTextTimeoutMs, type Method } from './protocol.js';
 import { sendLocalFile } from './send-file.js';
 import { desktopEndpointSource, type DesktopEndpointSource } from './desktop-endpoint.js';
 
@@ -130,9 +130,12 @@ export class AgentClient {
 
   async command(method: Method, params: Record<string, unknown>, target: Target = {}, timeoutMs?: number): Promise<Record<string, any>> {
     const started = Date.now();
+    // The Hub applies the actual device-specific deadline. Leave room for
+    // delivery of that result without overriding an explicit caller budget.
+    const fallback = method === 'set_text' ? iosTextTimeoutMs + 3000 : undefined;
     const routing = await this.resolve(target, timeoutMs);
     try {
-      const reply = await this.request('/rpc', { method, params, ...routing }, timeoutMs === undefined ? undefined : Math.max(1, timeoutMs - (Date.now() - started)));
+      const reply = await this.request('/rpc', { method, params, ...routing }, timeoutMs === undefined ? fallback : Math.max(1, timeoutMs - (Date.now() - started)));
       if (!reply.result || typeof reply.result !== 'object' || Array.isArray(reply.result)) throw new AgentError('INVALID_RESPONSE', 'Invalid phone result.', 'unknown');
       return reply.result;
     } catch (error) {

@@ -4,7 +4,7 @@ import https from 'node:https';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
-import { BridgeError, parseCommand, validateToken, type Method, type Reply } from './protocol.js';
+import { BridgeError, commandTimeoutMs, parseCommand, validateToken, type Method, type Reply } from './protocol.js';
 import { FileOperationJournal, auditQuerySchema, historyQuerySchema, journalErrorCode, operationParams, type OperationJournal, type OperationRecord } from './operation-journal.js';
 
 import { PhoneDirectory } from './phone-directory.js';
@@ -457,7 +457,7 @@ export class PhoneHub {
         this.recordDisconnect(device, ws, 'COMMAND_TIMEOUT');
         this.rejectRequest(device, id, new BridgeError('TIMEOUT', 'Device command timed out. Outcome unknown; reconnect and observe. No automatic retry.', 504, this.diagnostics()));
         ws.terminate();
-      }, this.options.timeoutMs ?? 15000);
+      }, this.options.timeoutMs ?? commandTimeoutMs(method, device.capabilities));
       const pending = { id, resolve, reject, timer };
       if (management) device.managementPending.set(id, pending); else device.pending = pending;
       ws.send(JSON.stringify({ id, method: command.method, params: command.params, ...(routing.controlId ? { controlId: routing.controlId } : {}) }), error => { if (error && (device.pending?.id === id || device.managementPending.has(id))) { this.recordDisconnect(device, ws, 'SEND_FAILED'); this.rejectRequest(device, id, new BridgeError('SEND_FAILED', 'Could not deliver command.', 503, this.diagnostics())); ws.terminate(); } });

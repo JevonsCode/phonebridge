@@ -80,8 +80,8 @@ final class PhoneSession {
     observedTree = []
     observedFrame = .zero
   }
-  // UIKit can add a keyboard and an empty text-effects window when a field
-  // becomes first responder. Neither is a second application content window.
+  // UIKit can add an empty container on iPad even before a field becomes
+  // first responder. Exclude only bare containers and keyboard subtrees.
   // Unknown controls, sheets and other interactive surfaces remain disallowed.
   private func inputSurface(_ window: any XCUIElementSnapshot) -> Bool {
     var stack = [window]
@@ -91,7 +91,10 @@ final class PhoneSession {
       if remaining < 0 { return false }
       switch item.elementType {
       case .keyboard: continue
-      case .window, .other: stack.append(contentsOf: item.children)
+      case .window: stack.append(contentsOf: item.children)
+      case .other:
+        guard item.identifier.isEmpty, item.label.isEmpty, item.value == nil else { return false }
+        stack.append(contentsOf: item.children)
       default: return false
       }
     }
@@ -104,11 +107,11 @@ final class PhoneSession {
   private func editingWindow(
     _ windows: [any XCUIElementSnapshot], bounds: CGRect
   ) throws -> (any XCUIElementSnapshot)? {
-    guard let (field, original) = editingField, field.exists, field.isHittable,
-      field.elementType == original.kind, field.identifier == original.name,
-      !original.name.isEmpty || field.label == original.label
-    else { return nil }
-    let frame = field.frame.integral
+    guard let (field, original) = editingField, field.exists, field.isHittable else { return nil }
+    let target = try field.snapshot()
+    guard target.elementType == original.kind, target.identifier == original.name,
+      !original.name.isEmpty || target.label == original.label else { return nil }
+    let frame = target.frame.integral
     var owner: (any XCUIElementSnapshot)?
     var remaining = 1200
     for window in windows {
@@ -130,14 +133,17 @@ final class PhoneSession {
   }
 
   @discardableResult
-  private func verifyWindow(allowEditing: Bool = false) throws -> (any XCUIElementSnapshot)? {
+  private func verifyWindow(allowEditing: Bool = false) throws -> any XCUIElementSnapshot {
     guard app.state == .runningForeground else {
       invalidate()
       throw PhoneFailure("APP_NOT_FOREGROUND", "Open the selected app on the device first.")
     }
-    let bounds = app.frame.integral
-    let windows = app.windows.allElementsBoundByIndex
-    guard bounds.origin == .zero, (1...4).contains(windows.count) else {
+    // Capture all windows in one round trip to XCTest. Querying each separately
+    // can race keyboard animations and multiply latency over Wi-Fi.
+    let root = try app.snapshot()
+    let bounds = root.frame.integral
+    let snapshots = root.children.filter { $0.elementType == .window }
+    guard bounds.origin == .zero, (1...4).contains(snapshots.count) else {
       invalidate()
       throw PhoneFailure("WINDOW_OBSCURED", "Use the selected app in a single full-screen window.")
     }
@@ -148,14 +154,8 @@ final class PhoneSession {
       throw PhoneFailure(
         "WINDOW_OBSCURED", "Dismiss system prompts or leave the secure screen on the phone.")
     }
-    guard windows.count != 1 else { return nil }
-    let editing = editingField.map { $0.element.exists && $0.element.isHittable } ?? false
-    guard editing || app.keyboards.firstMatch.exists else {
-      invalidate()
-      throw PhoneFailure("WINDOW_OBSCURED", "Dismiss the additional window on the device.")
-    }
-    let snapshots = try windows.map { try $0.snapshot() }
-    if allowEditing, editing, let owner = try editingWindow(snapshots, bounds: bounds) {
+    guard snapshots.count != 1 else { return root }
+    if allowEditing, let owner = try editingWindow(snapshots, bounds: bounds) {
       guard app.state == .runningForeground else { throw changed }
       return owner
     }
@@ -169,7 +169,7 @@ final class PhoneSession {
         let shapes = snapshots.map { w in
           w.children.prefix(8).map { String($0.elementType.rawValue) }.joined(separator: ",")
         }.joined(separator: "/")
-        throw PhoneFailure("WINDOW_OBSCURED", "Content windows \(content.count) of \(windows.count) (\(shapes)).")
+        throw PhoneFailure("WINDOW_OBSCURED", "Content windows \(content.count) of \(snapshots.count) (\(shapes)).")
       #else
         throw PhoneFailure("WINDOW_OBSCURED", "Dismiss other windows on the device.")
       #endif
@@ -179,7 +179,7 @@ final class PhoneSession {
 
   private func observe(allowEditing: Bool) throws -> (CGRect, [Node], Bool) {
     // Omit input surfaces from the tree and never resolve a target in them.
-    let root = try verifyWindow(allowEditing: allowEditing) ?? app.snapshot()
+    let root = try verifyWindow(allowEditing: allowEditing)
     let bounds = root.frame.integral
     guard !bounds.isEmpty, !bounds.isInfinite, bounds.width <= 16384, bounds.height <= 16384 else {
       throw changed
@@ -306,8 +306,8 @@ final class PhoneSession {
       throw changed
     }
     func ready(allowEditing: Bool = false) throws {
-      try verifyWindow(allowEditing: allowEditing)
-      guard app.frame.integral == bounds else { throw changed }
+      let latest = try verifyWindow(allowEditing: allowEditing)
+      guard latest.frame.integral == bounds else { throw changed }
       try inTime()
     }
     switch method {
@@ -318,8 +318,9 @@ final class PhoneSession {
       guard candidates.count <= 80 else {
         throw PhoneFailure("UNSUPPORTED", "Use a coordinate on this screen.")
       }
-      let matches = candidates.filter {
-        $0.frame.integral == node.frame && $0.identifier == node.name && $0.label == node.label
+      let matches = try candidates.filter {
+        let item = try $0.snapshot()
+        return item.frame.integral == node.frame && item.identifier == node.name && item.label == node.label
       }
       guard matches.count == 1, let element = matches.first, element.isHittable else {
         throw changed
@@ -338,9 +339,10 @@ final class PhoneSession {
         try ready(allowEditing: true)
         // Focusing a field can scroll the app,
         // replace the field, or put another surface in front of the target.
-        guard element.exists, element.isHittable, element.elementType == node.kind,
-          element.identifier == node.name, element.label == node.label,
-          (element.value as? String ?? "").isEmpty || element.value as? String == element.placeholderValue
+        let focused = try element.snapshot()
+        guard element.isHittable, focused.elementType == node.kind,
+          focused.identifier == node.name, focused.label == node.label,
+          (focused.value as? String ?? "").isEmpty || focused.value as? String == element.placeholderValue
         else { throw changed }
         try inTime()
         if !text.isEmpty { element.typeText(text) }

@@ -4,7 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { acceptDevice } from './relay-session.js';
 import { openLocalHub, relayTlsOptions } from './relay-client.js';
 import type { RelayProfile } from './pairing.js';
-import { parseCommand, type Reply } from './protocol.js';
+import { iosTextTimeoutMs, parseCommand, type Reply } from './protocol.js';
 import { validateScreenshot } from './screenshot.js';
 
 type PhoneOptions = {
@@ -33,6 +33,9 @@ export class IPhoneControl {
     private readonly actions: boolean,
     private readonly bundle: string
   ) {}
+  get enteringText() {
+    return this.pending?.method === 'set_text';
+  }
   get controlling() {
     return !!this.owner;
   }
@@ -82,7 +85,8 @@ export class IPhoneControl {
     }
     if (this.owner) this.expires = now + 60000;
     this.pending = { id, method };
-    return { request: { id, method, params, scope: this.owner ?? '', deadline: now + 12000 } };
+    const deadline = now + (method === 'set_text' ? iosTextTimeoutMs - 5000 : 12000);
+    return { request: { id, method, params, scope: this.owner ?? '', deadline } };
   }
   reply(message: Reply) {
     if (!this.pending || message?.id !== this.pending.id || !!message.result === !!message.error)
@@ -271,7 +275,13 @@ async function openLink(opts: PhoneOptions, secret: string, port: number) {
             interval = setInterval(() => {
               if (control.expire(Date.now())) sendStatus();
               if (++beat % 8 !== 0) return;
-              if (!heartbeat.canPing() || socket.readyState !== WebSocket.OPEN) return end('disconnected');
+              if (socket.readyState !== WebSocket.OPEN) return end('disconnected');
+              if (!heartbeat.canPing()) {
+                // The XCTest actor cannot answer probes while typing. The
+                // Hub's bounded RPC timer still closes a stalled session.
+                if (control.enteringText) return;
+                return end('disconnected');
+              }
               if (probes) socket.send(channel.seal('M{"type":"ping"}'));
               else socket.ping();
             }, 1000);
