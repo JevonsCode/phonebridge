@@ -26,8 +26,10 @@ concurrency:
 jobs:
   ios-simulator:
     name: iOS controls (iPhone and iPad)
-    runs-on: macos-15
-    timeout-minutes: 40
+    # Keep an iOS 18 runtime on the Intel image. The simulator fixture
+    # chooses the host architecture and runs in a disposable device.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,7 +52,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-15
+            runner: macos-26
           - arch: x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
