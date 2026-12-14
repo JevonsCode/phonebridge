@@ -16,6 +16,7 @@ final class PhoneSession {
   private let app: XCUIApplication
   private let actions: Bool
   private var snapshotID = "", imageID = "", scope = ""
+  private var editingField: XCUIElement?
   private var imageSize = CGSize.zero
   private var observedFrame = CGRect.zero
   private var observedTree = [Node]()
@@ -79,13 +80,33 @@ final class PhoneSession {
     observedTree = []
     observedFrame = .zero
   }
-  private func verifyWindow() throws {
+  // UIKit can add a keyboard and an empty text-effects window when a field
+  // becomes first responder. Neither is a second application content window.
+  // Unknown controls, sheets and other interactive surfaces remain disallowed.
+  private func inputSurface(_ window: any XCUIElementSnapshot) -> Bool {
+    var stack = [window]
+    var remaining = 200
+    while let item = stack.popLast() {
+      remaining -= 1
+      if remaining < 0 { return false }
+      switch item.elementType {
+      case .keyboard: continue
+      case .window, .other: stack.append(contentsOf: item.children)
+      default: return false
+      }
+    }
+    return true
+  }
+
+  @discardableResult
+  private func verifyWindow() throws -> (any XCUIElementSnapshot)? {
     guard app.state == .runningForeground else {
       invalidate()
       throw PhoneFailure("APP_NOT_FOREGROUND", "Open the selected app on the device first.")
     }
-    // Offset app windows make raw screen coordinates ambiguous on iPad.
-    guard app.frame.integral.origin == .zero, app.windows.count == 1 else {
+    let bounds = app.frame.integral
+    let windows = app.windows.allElementsBoundByIndex
+    guard bounds.origin == .zero, (1...4).contains(windows.count) else {
       invalidate()
       throw PhoneFailure("WINDOW_OBSCURED", "Use the selected app in a single full-screen window.")
     }
@@ -96,10 +117,34 @@ final class PhoneSession {
       throw PhoneFailure(
         "WINDOW_OBSCURED", "Dismiss system prompts or leave the secure screen on the phone.")
     }
+    guard windows.count != 1 else { return nil }
+    let editing = editingField.map { $0.exists && $0.isHittable } ?? false
+    guard editing || app.keyboards.firstMatch.exists else {
+      invalidate()
+      throw PhoneFailure("WINDOW_OBSCURED", "Dismiss the additional window on the device.")
+    }
+    let snapshots = try windows.map { try $0.snapshot() }
+    let content = snapshots.filter { !inputSurface($0) }
+    guard content.count == 1, let main = content.first, main.frame.integral == bounds,
+      app.state == .runningForeground
+    else {
+      invalidate()
+      #if targetEnvironment(simulator)
+        // Include only types, never text, identifiers, or device information.
+        let shapes = snapshots.map { w in
+          w.children.prefix(8).map { String($0.elementType.rawValue) }.joined(separator: ",")
+        }.joined(separator: "/")
+        throw PhoneFailure("WINDOW_OBSCURED", "Content windows \(content.count) of \(windows.count) (\(shapes)).")
+      #else
+        throw PhoneFailure("WINDOW_OBSCURED", "Dismiss other windows on the device.")
+      #endif
+    }
+    return main
   }
+
   private func observe() throws -> (CGRect, [Node], Bool) {
-    try verifyWindow()
-    let root = try app.snapshot()
+    // Omit input surfaces from the tree and never resolve a target in them.
+    let root = try verifyWindow() ?? app.snapshot()
     let bounds = root.frame.integral
     guard !bounds.isEmpty, !bounds.isInfinite, bounds.width <= 16384, bounds.height <= 16384 else {
       throw changed
@@ -160,6 +205,7 @@ final class PhoneSession {
     else { throw unsupported }
     if scope != newScope {
       invalidate()
+      editingField = nil
       scope = newScope
     }
     func inTime() throws {
@@ -175,6 +221,7 @@ final class PhoneSession {
     if method == "launch_app" {
       guard (p["packageName"] as? String) == bundle else { throw unsupported }
       invalidate()
+      editingField = nil
       app.activate()
       try verifyWindow()
       return ["packageName": bundle, "activated": true]
@@ -252,7 +299,15 @@ final class PhoneSession {
           throw PhoneFailure("UNSUPPORTED", "Select an empty, non-secure text field.")
         }
         element.tap()
+        editingField = element
         try ready()
+        // Focusing a field can scroll the app,
+        // replace the field, or put another surface in front of the target.
+        guard element.exists, element.isHittable, element.elementType == node.kind,
+          element.identifier == node.name, element.label == node.label,
+          (element.value as? String ?? "").isEmpty || element.value as? String == element.placeholderValue
+        else { throw changed }
+        try inTime()
         if !text.isEmpty { element.typeText(text) }
         guard
           element.value as? String == text
