@@ -16,7 +16,7 @@ final class PhoneSession {
   private let app: XCUIApplication
   private let actions: Bool
   private var snapshotID = "", imageID = "", scope = ""
-  private var editingField: XCUIElement?
+  private var editingField: (element: XCUIElement, original: Node)?
   private var imageSize = CGSize.zero
   private var observedFrame = CGRect.zero
   private var observedTree = [Node]()
@@ -98,8 +98,39 @@ final class PhoneSession {
     return true
   }
 
+  // Input assistant bars can expose real buttons in an extra system window.
+  // Only the field we just tapped can anchor text entry and subsequent state
+  // reads. This exception is never used for screenshots, taps, or swipes.
+  private func editingWindow(
+    _ windows: [any XCUIElementSnapshot], bounds: CGRect
+  ) throws -> (any XCUIElementSnapshot)? {
+    guard let (field, original) = editingField, field.exists, field.isHittable,
+      field.elementType == original.kind, field.identifier == original.name,
+      !original.name.isEmpty || field.label == original.label
+    else { return nil }
+    let frame = field.frame.integral
+    var owner: (any XCUIElementSnapshot)?
+    var remaining = 1200
+    for window in windows {
+      var stack = [window]
+      while let item = stack.popLast() {
+        remaining -= 1
+        guard remaining >= 0 else { throw changed }
+        if item.elementType == .keyboard { continue }
+        if item.elementType == original.kind, item.identifier == original.name,
+          item.frame.integral == frame
+        {
+          guard owner == nil, window.frame.integral == bounds else { throw changed }
+          owner = window
+        }
+        stack.append(contentsOf: item.children)
+      }
+    }
+    return owner
+  }
+
   @discardableResult
-  private func verifyWindow() throws -> (any XCUIElementSnapshot)? {
+  private func verifyWindow(allowEditing: Bool = false) throws -> (any XCUIElementSnapshot)? {
     guard app.state == .runningForeground else {
       invalidate()
       throw PhoneFailure("APP_NOT_FOREGROUND", "Open the selected app on the device first.")
@@ -118,12 +149,16 @@ final class PhoneSession {
         "WINDOW_OBSCURED", "Dismiss system prompts or leave the secure screen on the phone.")
     }
     guard windows.count != 1 else { return nil }
-    let editing = editingField.map { $0.exists && $0.isHittable } ?? false
+    let editing = editingField.map { $0.element.exists && $0.element.isHittable } ?? false
     guard editing || app.keyboards.firstMatch.exists else {
       invalidate()
       throw PhoneFailure("WINDOW_OBSCURED", "Dismiss the additional window on the device.")
     }
     let snapshots = try windows.map { try $0.snapshot() }
+    if allowEditing, editing, let owner = try editingWindow(snapshots, bounds: bounds) {
+      guard app.state == .runningForeground else { throw changed }
+      return owner
+    }
     let content = snapshots.filter { !inputSurface($0) }
     guard content.count == 1, let main = content.first, main.frame.integral == bounds,
       app.state == .runningForeground
@@ -142,9 +177,9 @@ final class PhoneSession {
     return main
   }
 
-  private func observe() throws -> (CGRect, [Node], Bool) {
+  private func observe(allowEditing: Bool) throws -> (CGRect, [Node], Bool) {
     // Omit input surfaces from the tree and never resolve a target in them.
-    let root = try verifyWindow() ?? app.snapshot()
+    let root = try verifyWindow(allowEditing: allowEditing) ?? app.snapshot()
     let bounds = root.frame.integral
     guard !bounds.isEmpty, !bounds.isInfinite, bounds.width <= 16384, bounds.height <= 16384 else {
       throw changed
@@ -226,7 +261,7 @@ final class PhoneSession {
       try verifyWindow()
       return ["packageName": bundle, "activated": true]
     }
-    let (bounds, nodes, truncated) = try observe()
+    let (bounds, nodes, truncated) = try observe(allowEditing: method == "state")
     if reading {
       if observedFrame != bounds || observedTree != nodes { invalidate() }
       observedTree = nodes
@@ -270,8 +305,8 @@ final class PhoneSession {
       }
       throw changed
     }
-    func ready() throws {
-      try verifyWindow()
+    func ready(allowEditing: Bool = false) throws {
+      try verifyWindow(allowEditing: allowEditing)
       guard app.frame.integral == bounds else { throw changed }
       try inTime()
     }
@@ -299,8 +334,8 @@ final class PhoneSession {
           throw PhoneFailure("UNSUPPORTED", "Select an empty, non-secure text field.")
         }
         element.tap()
-        editingField = element
-        try ready()
+        editingField = (element, node)
+        try ready(allowEditing: true)
         // Focusing a field can scroll the app,
         // replace the field, or put another surface in front of the target.
         guard element.exists, element.isHittable, element.elementType == node.kind,

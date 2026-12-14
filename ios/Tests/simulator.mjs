@@ -118,7 +118,10 @@ try {
   const entry = next.nodes.find(n => n.resourceId === 'entry');
   assert(entry?.editable, 'The text field must be visible and editable');
   await command('set_text', { nodeId: entry.id, text: 'bridge' });
-  assert.equal(text(await state(), 'entry'), 'bridge');
+  const edited = await state();
+  assert.equal(text(edited, 'entry'), 'bridge');
+  assert.equal(text(edited, 'status'), 'Swiped');
+  assert.equal(edited.nodes.filter(n => n.resourceId === 'entry').length, 1);
   console.log('Text input and readback passed.');
   await assert.rejects(command('launch_app', { packageName: 'example.blocked' }), { code: 'APP_NOT_ALLOWED' });
   await client.release(taskHandle);
