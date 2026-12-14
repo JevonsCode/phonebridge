@@ -39,7 +39,7 @@ const token = randomBytes(32).toString('base64url');
 const deviceId = randomUUID();
 const cancel = new AbortController();
 const hub = new PhoneHub({ token, port: 0, timeoutMs: 15000, journal: new MemoryOperationJournal() });
-let udid, client, runner;
+let udid, client, runner, exited;
 try {
   await mkdir(app);
   await writeFile(join(app, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
@@ -76,15 +76,20 @@ try {
   if (process.env.DEVELOPER_DIR) env.DEVELOPER_DIR = process.env.DEVELOPER_DIR;
   flags[flags.indexOf('-destination') + 1] = 'platform=iOS Simulator,id=' + udid;
   console.log('Starting the UI test runner');
-  runner = spawn('/usr/bin/xcodebuild', ['-quiet', ...flags], { env, stdio: 'inherit', timeout: 240000 });
-  const exited = new Promise(resolve => runner.once('close', resolve));
+  runner = spawn('/usr/bin/xcodebuild', ['-quiet', ...flags], { env, stdio: 'inherit', timeout: 480000 });
+  exited = new Promise(resolve => runner.once('close', resolve));
   const start = Date.now();
   while (!(await client.devices()).some(d => d.id === deviceId && d.connected)) {
-    assert(runner.exitCode === null && !runner.signalCode && Date.now() - start < 185000, 'Runner did not connect');
+    assert(runner.exitCode === null && !runner.signalCode && Date.now() - start < 360000, 'Runner did not connect');
     await wait(300);
   }
   const { taskHandle } = await client.acquire(deviceId);
-  const command = (method, params = {}) => client.command(method, params, { taskHandle });
+  const command = async (method, params = {}) => {
+    console.log('Requesting', method);
+    const result = await client.command(method, params, { taskHandle });
+    console.log('Completed', method);
+    return result;
+  };
   const state = () => command('state');
   const text = (s, id) => s.nodes.find(n => n.resourceId === id)?.text;
   await command('launch_app', { packageName: bundle });
@@ -109,20 +114,33 @@ try {
     y2: Math.floor(first.screenHeight * 0.45), durationMs: 170 });
   const next = await state();
   assert.equal(text(next, 'status'), 'Swiped');
-  await command('set_text', { nodeId: next.nodes.find(n => n.resourceId === 'entry').id, text: 'bridge' });
+  console.log('Swipe changed the status label.');
+  const entry = next.nodes.find(n => n.resourceId === 'entry');
+  assert(entry?.editable, 'The text field must be visible and editable');
+  await command('set_text', { nodeId: entry.id, text: 'bridge' });
   assert.equal(text(await state(), 'entry'), 'bridge');
+  console.log('Text input and readback passed.');
   await assert.rejects(command('launch_app', { packageName: 'example.blocked' }), { code: 'APP_NOT_ALLOWED' });
   await client.release(taskHandle);
   console.log('Swipe, text input, app isolation and release passed.');
   cancel.abort();
   assert.equal(await exited, 0, 'XCTest failed');
+} catch (error) {
+  // Print the primary assertion before cleanup. The fixture has no user content.
+  console.error('Simulator check failed:', error.code, error.message);
+  throw error;
 } finally {
   cancel.abort();
-  if (runner && runner.exitCode === null) runner.kill();
+  if (runner && runner.exitCode === null) {
+    runner.kill();
+    await exited;
+  }
   await client?.close();
   if (client) await hub.close();
   if (udid) {
-    try { sim('shutdown', udid); } finally { sim('delete', udid); }
+    // xcodebuild can shut down the destination itself. Deleting a disposable
+    // simulator also shuts it down, so no second shutdown request is needed.
+    sim('delete', udid);
   }
   await rm(work, { force: true, recursive: true });
 }

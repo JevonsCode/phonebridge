@@ -25,13 +25,9 @@ concurrency:
 
 jobs:
   ios-simulator:
-    name: iOS controls (${{ matrix.family }})
+    name: iOS controls (iPhone and iPad)
     runs-on: macos-15
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        family: [iPhone, iPad]
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,8 +35,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.3'
-      - run: cd bridge && npm ci --ignore-scripts && npm run build
-      - run: node ios/Tests/simulator.mjs ${{ matrix.family }}
+      - id: bridge
+        run: cd bridge && npm ci --ignore-scripts && npm run build
+      # Share a runner and a warm SDK cache, but boot a new device per family.
+      - name: iPhone controls
+        run: node ios/Tests/simulator.mjs iPhone
+      - name: iPad controls
+        if: ${{ !cancelled() && steps.bridge.outcome == 'success' }}
+        run: node ios/Tests/simulator.mjs iPad
   native-client:
     name: macOS ${{ matrix.arch }}
     strategy:

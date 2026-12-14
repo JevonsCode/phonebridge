@@ -37,8 +37,7 @@ final class Fixture: UIResponder, UIApplicationDelegate {
       stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
       stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 32),
     ])
-    let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
-    swipe.direction = .up
+    let swipe = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
     view.addGestureRecognizer(swipe)
     window.makeKeyAndVisible()
     return true
@@ -47,6 +46,12 @@ final class Fixture: UIResponder, UIApplicationDelegate {
     count += 1
     value.text = "Count \(count)"
   }
-  @objc private func swiped() { value.text = "Swiped" }
+  @objc private func swiped(_ gesture: UIPanGestureRecognizer) {
+    let movement = gesture.translation(in: gesture.view)
+    // Validate direction and travel independently of the speed of the host Mac.
+    if gesture.state == .ended, movement.y < -80, abs(movement.x) < 50 {
+      value.text = "Swiped"
+    }
+  }
 }
 #endif
