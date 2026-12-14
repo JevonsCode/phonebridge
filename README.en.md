@@ -2,21 +2,18 @@
 
 [简体中文](README.md) · English
 
-**Experimental iPhone and iPad testing over Wi-Fi** · On macOS, use Xcode to inspect one approved app, take screenshots, tap, swipe and type. Sessions start read-only. Pairing, Developer Mode and a development signing identity are required. [Setup guide in Chinese](docs/iphone.md)
-
-PhoneBridge lets the AI assistant on your computer see and operate the Android apps you allow. It can inspect a screen, tap a button, swipe a list, or enter text on a real phone. You choose which apps each paired computer can access and whether it can take actions.
+PhoneBridge lets your AI assistant inspect a screen, take screenshots, tap, swipe and type in the apps you allow. Android works with Windows and Mac. Experimental iPhone and iPad testing requires a Mac with Xcode.
 
 [Official website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [Download for Android, Windows or Mac](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/#downloads) · [Report an issue](https://github.com/JevonsCode/phonebridge/issues)
 
-## What's new in Android 0.10.0
+## What's new in 0.11.0
 
-- **Devices** shows paired computers as cards, with connected computers first. Search by name or filter by connection status. The button to pair another computer stays at the bottom of the screen.
-- **Received files** shows image thumbnails. Tap one to open the image in PhoneBridge. You can combine filters for the sending computer, its operating system, and the file type.
-- **Settings** has a search button in the upper right. Select a result to jump to that setting. This release also fixes a freeze that could occur on some Xiaomi phones when opening the keyboard or typing a search.
+- **Cross-network connections**. Android can connect over Wi-Fi or mobile data when both devices can reach the same [self-hosted WSS relay](docs/relay.md). Relay mode is off by default and requires no USB or ADB.
+- **iPhone and iPad testing (experimental)**. Use Xcode pairing, Developer Mode and development signing to test one foreground app. Sessions start read-only. Control messages can use a relay, but Xcode must still reach the device to start and maintain testing. [Setup guide in Chinese](docs/iphone.md)
+- **Connection recovery**. Android retries when connectivity returns. On iPhone and iPad, a running test can reconnect for up to 45 seconds. Reacquire control and check the screen before continuing. Pending actions are never replayed.
+- **Mac startup**. Fixed a connection failure when macOS launches an installed copy from a temporary isolated path.
 
-Install the update over your existing preview to keep your pairings, app permissions, and received files. This upgrade path was verified on a Xiaomi 13 Ultra running 0.9.1. After the update, the paired Windows computer reconnected over USB and a previously received image opened in the app. [Android 0.10.0 release](https://github.com/JevonsCode/phonebridge/releases/tag/v0.10.0)
-
-Desktop updates separately. Desktop 0.9.3 adds filters for device, action, result, and time in **Call history**. Open **Settings** to check for a desktop update. [Desktop 0.9.3 release](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.9.3)
+[Desktop 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.11.0) · [Android 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.11.0). Desktop and Android update separately. Update both to use the relay. An in-place Android upgrade from 0.10.0 was verified on an emulator.
 
 ## Install and pair
 

@@ -2,6 +2,17 @@
 
 This document records evidence, not planned capabilities. Update it when tests finish. No private phone data, screenshots, tokens or serial numbers belong here.
 
+## v0.11.0 wireless connections (2026-12-15)
+
+- On a disposable Android 36.1 emulator, the published 0.10.0 ARM64 APK upgraded to 0.11.0 (4036). Both builds opened in the foreground. The app ID and first install time stayed the same. The APK signature matches previous preview builds.
+- A separate Android test app used the release relay classes, the default network callback and the retry policy. In one process it completed seven authenticated connections across six Wi-Fi/LTE switches. The Hub saw the same device ID and a fresh connection ID each time. The app returned synthetic state. This test did not measure background survival on a physical phone.
+- A local TLS test with the Swift channel stayed online for 76 idle seconds. Across 12 forced transport losses, the client obtained a fresh session each time and rejected stale control handles. The [lost reply regression test](../bridge/test/iphone.test.ts) interrupts an action after its side effect and checks that the counter does not increment again.
+- The [iOS simulator check](../ios/Tests/simulator.mjs) passed on iPhone 16 Pro and iPad mini A17 Pro simulators running 18.6 in CI, and on iPhone 18 Pro Max and iPad mini simulators running 27.2 locally. The fixture verified screenshots, selector and scaled-image taps (counter 0 → 1 → 2), swipe, text entry and readback, rejection of another app and release of control.
+- An additional 27.2 iPhone simulator run routed the fixture through a local WSS relay with a temporary test trust anchor confined to the test runner. We dropped the connection after the first tap. The original handle was rejected, the counter remained at 1 and the test continued with a new handle. The shipping client uses normal system trust.
+- On a separate 27.2 iPad mini simulator the relay reconnected after a tap. With an artificial 30.1 second pause after focusing a field, the test typed the expected text once and read it back. In two iPhone simulator checks, deliberate delays passed the 12 second focus deadline or the 35 second text deadline. The field stayed empty and the session responded to the next read. Disconnecting after the field received focus also left it empty after reconnecting. A separate fixture displayed the last character 1.25 seconds late. Readback succeeded without typing twice. When the app substituted a different value, the test stopped without overwriting it. These delays and substitutions were injected only into disposable test copies.
+- We blocked the UI handler in a Swift network test for 39 seconds and sent WebSocket pings every 1.5 seconds. The relay received 26 pongs before the command completed. A following read used the same connection.
+- These checks cover simulated networks and local endpoints. Physical iOS devices, real cellular carriers and isolated Wi-Fi networks still need on-site verification. [Wireless setup](iphone.md) requires a reachable Xcode connection. The [relay](relay.md) carries app traffic and does not start XCTest remotely.
+
 ## v0.9.0 USB quick connect and control indicators (2026-11-28)
 
 See the [0.9.0 release record](release-v0.9.0.md) for the in-place upgrade, USB pairing/unplug/replug, four-client queue competition, Super Island notification, screen-edge indicator, share-flow drafts and remaining limits.

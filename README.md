@@ -2,19 +2,18 @@
 
 简体中文 · [English](README.en.md)
 
-**iPhone 和 iPad 无线测试（实验功能）** · Mac 版通过 Xcode 测试一个指定的 App，支持读取界面、截图、点击、滑动和输入。默认只读，需要配对、开发者模式和有效签名。[连接说明](docs/iphone.md)
+让 AI 助手在你授权的手机应用里查看界面、截图、点击、滑动和输入。Android 支持 Windows 和 Mac，iPhone 和 iPad 测试需要 Mac 和 Xcode。
 
-让现有 AI 助手通过你授权的安卓应用，看界面、点击、滑动和输入。
+[官方网站](https://xn--8ovp9s.xn--m8txu.com/phonebridge/) · [English website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.11.0/phonebridge-0.11.0-windows-setup.exe) · [下载 Mac 客户端](https://xn--8ovp9s.xn--m8txu.com/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.11.0/phonebridge-0.11.0-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
 
-[官方网站](https://xn--8ovp9s.xn--m8txu.com/phonebridge/) · [English website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.9.3/phonebridge-0.9.3-windows-setup.exe) · [下载 Mac 客户端](https://xn--8ovp9s.xn--m8txu.com/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.11.0/phonebridge-0.11.0-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
+## 0.11.0 更新
 
-[安卓版 0.10.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.10.0) 支持直接覆盖升级，保留已配对的电脑、应用授权和收件记录。
+- **跨网络连接**。Android 手机与电脑无法直连时，可以通过同一个[自建 WSS 中继](docs/relay.md)连接，支持 Wi-Fi 和移动数据。中继默认关闭，配对后不需要 USB 或 ADB。
+- **iPhone 和 iPad 测试（实验功能）**。在 Mac 上使用 Xcode 配对和开发签名，选择一个前台 App。默认只读，开启本次操作后可以点击、滑动和输入。中继可传输控制数据，Xcode 仍需能访问设备。[连接条件与操作步骤](docs/iphone.md)
+- **断线恢复**。Android 会在网络恢复时提前重试。iPhone 和 iPad 在测试仍运行时尝试重连，最长 45 秒。恢复连接后要重新获取控制权，先查看屏幕再继续。之前的点击不会自动重发。
+- **Mac 启动修复**。修复从系统隔离路径启动时反复提示安装、后台服务无法连接的问题。
 
-- 打开「设备」，可按名称搜索或按连接状态筛选。已连接的电脑排在前面，配对新电脑的入口固定在底部。
-- 在「来自电脑的文件」里可按来源设备、设备系统和文件类型组合筛选。图片显示缩略图，点开即可预览。
-- 在「设置」右上角点搜索，输入关键词即可跳到对应设置。此版也修复了部分小米手机打开键盘或输入搜索词时的卡顿。
-
-[桌面版 0.9.3](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.9.3) 可在「调用记录」中按设备、操作、结果和时间筛选，翻页查看调用耗时与控制时长。「设置」中可检查桌面更新。Mac 和 Windows 共用桌面版本号，安卓端独立更新。
+[桌面版 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.11.0) · [安卓版 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.11.0)。桌面和安卓可独立升级。旧版直连仍可使用，中继需两端都更新。本版安卓已在模拟器验证从 0.10.0 覆盖安装。
 
 PhoneBridge 提供手机执行工具，不内置大模型，也不承诺“完全控制手机”。无障碍权限需要机主在系统设置中亲自开启。微信功能基于可见界面，不读取私有聊天数据库。真机兼容性与验证范围见 [验证记录](docs/verification.md)。
 
@@ -163,7 +162,7 @@ adb reverse tcp:8765 tcp:8765
 
 ## 不用 USB：局域网 / WSS
 
-配对完成后不需要插线。当前真机已通过局域网无线连接完成控制；USB 只是可选的安装或网络隧道方式。跨网络也可以使用能让手机访问电脑的私有网络或可信 WSS 服务，但目前没有跨网络真机验证。电脑需要开机并运行服务，手机需要解锁。
+安卓手机可以通过局域网直连，也可使用允许互访的私有网络或可信 WSS 中继。电脑需开机并运行服务，手机需解锁。移动网络回归测试使用安卓模拟器，实际网络可达性需在各自环境验证。
 
 在办公网或私有 VPN 上，先在电脑的网络设置中选择手机可访问的网卡，再扫描配对码。跨 VLAN 需要网络允许手机访问配对码中显示的电脑地址和 TCP 端口。访客 Wi-Fi 的客户端隔离会阻止直连，可使用组织批准的私有 VPN。
 
