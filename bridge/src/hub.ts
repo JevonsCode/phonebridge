@@ -1,3 +1,4 @@
+import { Heartbeat, heartbeatMs } from './heartbeat.js';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import https from 'node:https';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -12,7 +13,7 @@ import { FileTransferSlot, fileMetadataSchema } from './file-transfer.js';
 type Options = { token: string; host?: string; port?: number; allowLan?: boolean; timeoutMs?: number; heartbeatIntervalMs?: number; tls?: { cert: Buffer; key: Buffer }; journal?: OperationJournal; publicEndpoint?: string; phoneDirectory?: PhoneDirectory; phoneDirectoryPath?: string };
 export type Routing = { deviceId?: string; controlId?: string; connectionId?: string };
 type DisconnectReason = 'SOCKET_CLOSED' | 'SOCKET_ABNORMAL_CLOSE' | 'SOCKET_ERROR' | 'HEARTBEAT_TIMEOUT' | 'COMMAND_TIMEOUT' | 'SEND_FAILED' | 'PROTOCOL_ERROR' | 'HUB_SHUTDOWN' | 'JOURNAL_UNAVAILABLE' | 'OWNER_DISCONNECTED' | 'OWNER_REMOVED';
-type Device = { id: string; name: string; protocol: number; capabilities: string[]; readOnly: boolean; controlling: boolean; controlOwnerName: string; waitingCount: number; connectionId: string; ws?: WebSocket; ready: boolean; alive: boolean; lastSeenAt: string; lastComputerEndpoint: string; lastDisconnectedAt?: string; lastDisconnectReason?: DisconnectReason; pending?: Pending; dispatching: boolean; managementPending: Map<string, Pending>; managementDispatching: number; controlEvents: Map<string, CachedControlEvent>; controlEventSequence: number; controlWaiters: Set<ControlWaiter>; eventTail: Promise<void>; eventWrites: number; files: FileTransferSlot };
+type Device = { id: string; name: string; protocol: number; capabilities: string[]; readOnly: boolean; controlling: boolean; controlOwnerName: string; waitingCount: number; connectionId: string; ws?: WebSocket; ready: boolean; heartbeat: Heartbeat; lastSeenAt: string; lastComputerEndpoint: string; lastDisconnectedAt?: string; lastDisconnectReason?: DisconnectReason; pending?: Pending; dispatching: boolean; managementPending: Map<string, Pending>; managementDispatching: number; controlEvents: Map<string, CachedControlEvent>; controlEventSequence: number; controlWaiters: Set<ControlWaiter>; eventTail: Promise<void>; eventWrites: number; files: FileTransferSlot };
 type Pending = { id: string; resolve: (reply: Reply) => void; reject: (error: BridgeError) => void; timer: NodeJS.Timeout };
 type ControlWaiter = { controlId: string; event: (event: ControlEvent) => void; reject: (error: BridgeError) => void };
 const responseSchema = z.object({ id: z.string().max(100), result: z.record(z.unknown()).optional(), error: z.object({ code: z.string().max(100), message: z.string().max(500), details: z.record(z.unknown()).optional() }).strict().optional() }).strict().refine(r => (r.result !== undefined) !== (r.error !== undefined));
@@ -357,12 +358,13 @@ export class PhoneHub {
   private attach(ws: WebSocket): void {
     let device: Device | undefined;
     const helloTimeout = setTimeout(() => ws.close(1008, 'Protocol handshake required'), 5000);
-    ws.on('pong', () => { if (device?.ws === ws) { device.alive = true; device.lastSeenAt = new Date().toISOString(); } });
+    ws.on('pong', () => { if (device?.ws === ws) { device.heartbeat.received(); device.lastSeenAt = new Date().toISOString(); } });
     ws.on('error', () => { if (device) this.recordDisconnect(device, ws, 'SOCKET_ERROR'); ws.terminate(); });
     ws.on('message', (data, binary) => {
       try {
         if (binary) throw new Error('Binary frame');
         const value: unknown = JSON.parse(data.toString());
+        if (device?.ws === ws) device.heartbeat.received();
         if (!device) {
           const hello = z.union([helloSchema, hello2Schema]).parse(value);
           const id = hello.protocol === 2 ? hello.deviceId : 'legacy';
@@ -371,7 +373,7 @@ export class PhoneHub {
           if (existing && (existing.ws || existing.dispatching || existing.pending || existing.managementDispatching)) { ws.close(1008, 'Device already connected'); return; }
           const mode = this.phones.remember(id, hello.device ?? 'Phone', hello.protocol === 2 ? hello.registrationId : undefined);
           if (mode !== 'allowed') { clearTimeout(helloTimeout); ws.close(mode === 'removed' ? 4004 : 4003, mode === 'removed' ? 'Pair again to reconnect' : 'Paused by computer owner'); return; }
-          device = { id, name: hello.device ?? 'Phone', protocol: hello.protocol, capabilities: hello.protocol === 2 ? hello.capabilities : [], readOnly: hello.readOnly ?? false, controlling: false, controlOwnerName: '', waitingCount: 0, connectionId: randomUUID(), ws, ready: true, alive: true, lastSeenAt: new Date().toISOString(), lastComputerEndpoint: this.publicEndpoint(),
+          device = { id, name: hello.device ?? 'Phone', protocol: hello.protocol, capabilities: hello.protocol === 2 ? hello.capabilities : [], readOnly: hello.readOnly ?? false, controlling: false, controlOwnerName: '', waitingCount: 0, connectionId: randomUUID(), ws, ready: true, heartbeat: new Heartbeat(), lastSeenAt: new Date().toISOString(), lastComputerEndpoint: this.publicEndpoint(),
             ...(existing?.lastDisconnectedAt ? { lastDisconnectedAt: existing.lastDisconnectedAt, lastDisconnectReason: existing.lastDisconnectReason } : {}),
             dispatching: false, managementPending: new Map(), managementDispatching: 0, controlEvents: new Map(), controlEventSequence: 0, controlWaiters: new Set(), eventTail: Promise.resolve(), eventWrites: 0, files: new FileTransferSlot() };
           this.devices.set(id, device); clearTimeout(helloTimeout); return;
@@ -481,10 +483,10 @@ export class PhoneHub {
     this.heartbeat = setInterval(() => {
       for (const device of this.devices.values()) {
         if (!this.online(device)) continue;
-        if (!device.alive) { this.recordDisconnect(device, device.ws!, 'HEARTBEAT_TIMEOUT'); device.ws!.terminate(); continue; }
-        device.alive = false; device.ws!.ping();
+        if (!device.heartbeat.canPing()) { this.recordDisconnect(device, device.ws!, 'HEARTBEAT_TIMEOUT'); device.ws!.terminate(); continue; }
+        device.ws!.ping();
       }
-    }, this.options.heartbeatIntervalMs ?? 20000);
+    }, this.options.heartbeatIntervalMs ?? heartbeatMs);
     this.heartbeat.unref();
     const address = this.server.address();
     if (!address || typeof address === 'string') throw new Error('Missing listen address');

@@ -199,9 +199,14 @@ export class IPhoneManager {
           relay: profile,
           signal: s.cancel.signal,
           onEnd: fail,
+          onReconnecting: () => {
+            if (this.#current === s) this.#state = 'reconnecting';
+          },
           onConnected: () => {
             if (this.#current === s) {
+              const resumed = this.#state === 'reconnecting';
               this.#state = 'connected';
+              if (resumed) return; // Recovery cannot extend the one-hour limit.
               clearTimeout(s.timer);
               s.timer = setTimeout(() => fail('expired'), 60 * 60 * 1000);
             }
@@ -242,7 +247,7 @@ export class IPhoneManager {
         child.on('close', () => {
           clearTimeout(s.kill);
           s.child = undefined;
-          fail(this.#state === 'connected' ? 'disconnected' : reason);
+          fail(['connected', 'reconnecting'].includes(this.#state) ? 'disconnected' : reason);
           void rm(work, { recursive: true, force: true }).catch(() => {});
         });
       } finally {

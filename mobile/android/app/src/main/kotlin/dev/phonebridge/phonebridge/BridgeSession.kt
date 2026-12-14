@@ -9,6 +9,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -31,7 +33,7 @@ object BridgeSession {
         private set
     private data class Transport(val id: String, var record: TrustedPairing, val serial: Long,
         var socket: WebSocket? = null, var client: OkHttpClient? = null,
-        var tailnetProbe: okhttp3.Call? = null,
+        var tailnetProbe: okhttp3.Call? = null, var network: Network? = null,
         var peerPhoneCount: Int = 1, var viaTailnet: Boolean = false,
         var connected: Boolean = false, var connecting: Boolean = false,
         var negotiatedV2: Boolean = false, var legacyNeedsObservation: Boolean = false,
@@ -149,9 +151,45 @@ object BridgeSession {
         }
     }
 
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private fun watchNetwork(owner: PhoneAccessibilityService) {
+        if (networkCallback != null) return
+        val manager = owner.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                // Debounce handoffs. Check the actual path only after Android has
+                // delivered capabilities, never from inside a connectivity callback.
+                main.postDelayed({
+                    if (networkCallback !== this || service !== owner || !loaded ||
+                        runCatching { manager.activeNetwork }.getOrNull() != network) return@postDelayed
+                    transports.values.toList().forEach { t ->
+                        if (!current(t) || !transportEnabled(t)) return@forEach
+                        val prior = t.network
+                        val gone = prior != null && prior != network &&
+                            runCatching { manager.getNetworkCapabilities(prior) == null }.getOrDefault(false)
+                        val plan = ReconnectPolicy.onNetworkAvailable(t.retry != null, t.connected || t.connecting,
+                            gone, t.viaUsb || t.viaTailnet || t.tailnetProbe != null && t.connecting,
+                            execution?.transport === t)
+                        if (plan == ReconnectPolicy.Recovery.KEEP) return@forEach
+                        if (plan == ReconnectPolicy.Recovery.REPLACE) close(t)
+                        t.retry?.let { main.removeCallbacks(it) }
+                        t.retry = null
+                        t.retryAttempt = 0
+                        try { ensureTransport(t.id, entry(t.id)?.pairing ?: t.record) }
+                        catch (_: Exception) { scheduleReconnect(t) }
+                    }
+                }, 750)
+            }
+        }
+        // The regular capped retry timer remains available if the OS refuses callbacks.
+        runCatching { manager.registerDefaultNetworkCallback(callback, main) }
+            .onSuccess { networkCallback = callback }
+    }
+
     fun attach(value: PhoneAccessibilityService) {
         service = value
         initialize(value)
+        watchNetwork(value)
         main.removeCallbacks(leaseTimer)
         main.post(leaseTimer)
         updateAwake()
@@ -159,6 +197,10 @@ object BridgeSession {
     }
     fun detach(value: PhoneAccessibilityService) {
         if (service !== value) return
+        networkCallback?.let { callback ->
+            networkCallback = null
+            runCatching { value.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+        }
         computers.entries.forEach { stopPresence(it.id) }
         localUse.end(LocalPhoneUse.Touch.ACCESSIBILITY)
         localUse.endRemoteGesture()
@@ -636,6 +678,7 @@ object BridgeSession {
     private fun open(t: Transport) {
         requireReady()
         t.connecting = true
+        t.network = runCatching { context?.getSystemService(ConnectivityManager::class.java)?.activeNetwork }.getOrNull()
         showNotification()
         val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS)
             .pingInterval(20, TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
@@ -719,7 +762,7 @@ object BridgeSession {
             override fun onClosed(ws: WebSocket, code: Int, reason: String) { main.post { if (current(t) && t.socket === ws) lost(t, "Desktop disconnected. Reconnecting to the trusted computer.") } }
             override fun onFailure(ws: WebSocket, error: Throwable, response: Response?) { main.post {
                 if (!current(t) || t.socket !== ws) return@post
-                if (ReconnectPolicy.isPermanentHttpRejection(response?.code) || error is javax.net.ssl.SSLException)
+                if (ReconnectPolicy.isPermanentHttpRejection(response?.code) || ReconnectPolicy.isTrustFailure(error))
                     pause(t, "Pairing or certificate was rejected. Check your computer, then resume locally.")
                 else lost(t, "Connection lost. Reconnecting to the trusted computer.")
             } }

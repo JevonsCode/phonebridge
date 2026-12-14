@@ -19,5 +19,26 @@ object ReconnectPolicy {
     fun isPermanentHttpRejection(status: Int?) =
         status != null && status in 400..499 && status !in setOf(408, 409, 425, 429)
 
+    // A reset or EOF during negotiation is a network interruption. The next
+    // connection still uses the normal trust store and hostname verification.
+    fun isTrustFailure(error: Throwable): Boolean {
+        val chain = generateSequence(error) { it.cause }.take(12).toList()
+        if (chain.any { it is javax.net.ssl.SSLPeerUnverifiedException ||
+                it is java.security.cert.CertificateException ||
+                it is java.security.cert.CertPathValidatorException }) return true
+        if (chain.none { it is javax.net.ssl.SSLException }) return false
+        return chain.none { it is java.net.SocketException || it is java.io.EOFException ||
+            it is java.net.SocketTimeoutException }
+    }
+
+    enum class Recovery { KEEP, RETRY, REPLACE }
+    fun onNetworkAvailable(retry: Boolean, active: Boolean, previousNetworkGone: Boolean,
+                           protectedRoute: Boolean, busy: Boolean): Recovery = when {
+        busy || protectedRoute -> Recovery.KEEP
+        retry && !active -> Recovery.RETRY
+        active && previousNetworkGone -> Recovery.REPLACE
+        else -> Recovery.KEEP
+    }
+
     fun delayMillis(attempt: Int): Long = minOf(30000L, 2000L shl attempt.coerceIn(0, 4))
 }

@@ -80,7 +80,7 @@ test('unauthenticated peers never reach the Hub, shutdown closes the temporary p
   await once(rejected, 'error');
 });
 test(
-  'Swift Network + CryptoKit interoperate with Hub and AgentClient; invalid owner and stop fail closed',
+  'Swift + Hub recover after losing a tap reply, discard the old lease and never replay',
   { skip: process.platform !== 'darwin', timeout: 60000 },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'JVS-A-iphone-test-'));
@@ -98,6 +98,7 @@ test(
     const url = await hub.start();
     const client = new AgentClient(new URL(url), token, async () => undefined);
     const controller = new AbortController();
+    let interruptions = 0;
     const info = await openIPhoneSession({
       host: '127.0.0.1',
       endpoint: url.replace(/^http:/, 'ws:') + '/device',
@@ -107,6 +108,7 @@ test(
       actions: true,
       signal: controller.signal,
       onConnected: () => {},
+      onReconnecting: () => { interruptions++; },
       onEnd: () => {},
     });
     const runner = spawn(bin, [], { env: { ...process.env, ...info }, stdio: 'ignore' });
@@ -117,7 +119,7 @@ test(
       await hub.close();
     });
     const online = async (connected: boolean) => {
-      for (let i = 0; i < 100; i++) {
+      for (let i = 0; i < 300; i++) {
         if ((await client.devices()).some((d) => d.id === deviceId && d.connected) === connected) return;
         if (connected && runner.exitCode !== null) break;
         await wait(30);
@@ -134,9 +136,24 @@ test(
     assert.equal((await client.command('tap', { x: 25, y: 12 }, target)).performed, true);
     await client.release(target.taskHandle);
     await assert.rejects(client.command('tap', { x: 25, y: 12 }, { deviceId }), { code: 'CONTROL_REQUIRED' });
-    runner.kill();
+    const uncertain = { taskHandle: (await client.acquire(deviceId)).taskHandle as string };
+    const before = (await client.devices()).find(d => d.id === deviceId)!.connectionId;
+    await assert.rejects(client.command('tap', { x: 25, y: 13 }, uncertain), { code: 'DISCONNECTED' });
+    await online(true);
+    const after = (await client.devices()).find(d => d.id === deviceId)!.connectionId;
+    assert.notEqual(after, before);
+    assert.equal(interruptions, 1);
+    await assert.rejects(client.command('tap', { x: 25, y: 12 }, uncertain));
+    const fresh = { taskHandle: (await client.acquire(deviceId)).taskHandle as string };
+    const state = await client.command('state', {}, fresh);
+    assert.equal(state.observations, 1);
+    assert.equal(state.actions, 2, 'An unacknowledged tap must not be replayed');
+    await client.release(fresh.taskHandle);
+    const exited = once(runner, 'exit');
     controller.abort();
     await online(false);
+    assert.equal((await exited)[0], 0);
+    assert.equal(interruptions, 1);
   }
 );
 

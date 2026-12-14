@@ -83,3 +83,16 @@ test('rpc, control wait and file errors preserve native details and offline devi
     assert.equal(result.error.details.publicEndpoint, f.url); assert.equal(result.error.details.knownDevices[0].lastDisconnectReason, 'SOCKET_CLOSED');
   }
 });
+
+test('a single missed pong is tolerated without losing the connection or its lease', {timeout: 4000}, async t => {
+  const f = await fixture(t, {heartbeatIntervalMs: 160});
+  const {phone, connectionId} = await f.connect(undefined, false);
+  let pings = 0;
+  phone.on('ping', data => { if (++pings > 1) phone.pong(data); });
+  await f.poll(async () => pings >= 4 || phone.readyState === WebSocket.CLOSED);
+  const info = (await f.status()).devices[0];
+  assert.equal(info.connected, true);
+  assert.equal(info.connectionId, connectionId);
+  assert.ok(pings >= 4);
+  phone.terminate();
+});

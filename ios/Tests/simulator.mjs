@@ -12,7 +12,10 @@ import { openIPhoneSession } from '../../bridge/dist/iphone-session.js';
 import { MemoryOperationJournal } from '../../bridge/dist/operation-journal.js';
 import { launchSpec } from '../../desktop/macos/iphone.mjs';
 
-const xcrun = (...args) => execFileSync('/usr/bin/xcrun', args, { encoding: 'utf8', timeout: 180000 }).trim();
+const xcrun = (...args) => {
+  console.log('Starting', args[0], args[1]);
+  return execFileSync('/usr/bin/xcrun', args, { encoding: 'utf8', timeout: 420000 }).trim();
+};
 const sim = (...args) => xcrun('simctl', ...args);
 const family = process.argv[2] ?? 'iPhone';
 assert(['iPhone', 'iPad'].includes(family));
@@ -70,7 +73,9 @@ try {
   });
   const { flags, env } = launchSpec({ path: join(process.cwd(), 'ios'), work, phone: { udid },
     team: '', bundle, actions: true, invitation });
+  if (process.env.DEVELOPER_DIR) env.DEVELOPER_DIR = process.env.DEVELOPER_DIR;
   flags[flags.indexOf('-destination') + 1] = 'platform=iOS Simulator,id=' + udid;
+  console.log('Starting the UI test runner');
   runner = spawn('/usr/bin/xcodebuild', ['-quiet', ...flags], { env, stdio: 'inherit', timeout: 240000 });
   const exited = new Promise(resolve => runner.once('close', resolve));
   const start = Date.now();
@@ -115,7 +120,7 @@ try {
   cancel.abort();
   if (runner && runner.exitCode === null) runner.kill();
   await client?.close();
-  await hub.close();
+  if (client) await hub.close();
   if (udid) {
     try { sim('shutdown', udid); } finally { sim('delete', udid); }
   }

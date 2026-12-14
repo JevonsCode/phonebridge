@@ -56,6 +56,10 @@ class _IPhonePanelState extends State<IPhonePanel> {
         '正在等待设备建立加密连接。',
         'Waiting for the encrypted device connection.',
       ),
+      'reconnecting' => t(
+        '网络中断，正在尝试恢复连接（最长 45 秒）。恢复后请重新获取控制权并查看屏幕。',
+        'Reconnecting for up to 45 seconds. Reacquire control and check the screen after recovery.',
+      ),
       'connected' => t(
         '已连接。请让所选 App 保持在前台。',
         'Connected. Keep the selected app in the foreground.',

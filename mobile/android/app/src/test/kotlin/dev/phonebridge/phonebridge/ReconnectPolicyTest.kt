@@ -54,4 +54,26 @@ class ReconnectPolicyTest {
         assertFalse(ReconnectPolicy.isStaleConnectionRejection(1008, "Protocol handshake required"))
         assertFalse(ReconnectPolicy.isStaleConnectionRejection(1000, "Device already connected"))
     }
+    @Test fun transientTlsDisconnectDoesNotDisableAutoResume() {
+        val reset = javax.net.ssl.SSLException("TLS connection closed").apply { initCause(java.net.SocketException("reset")) }
+        assertFalse(ReconnectPolicy.isTrustFailure(reset))
+        assertFalse(ReconnectPolicy.isTrustFailure(javax.net.ssl.SSLHandshakeException("peer closed during handshake")
+            .apply { initCause(java.io.EOFException()) }))
+        assertTrue(ReconnectPolicy.isTrustFailure(javax.net.ssl.SSLPeerUnverifiedException("wrong host")))
+        assertTrue(ReconnectPolicy.isTrustFailure(javax.net.ssl.SSLHandshakeException("certificate rejected")
+            .apply { initCause(java.security.cert.CertificateException("untrusted")) }))
+        assertTrue(ReconnectPolicy.isTrustFailure(javax.net.ssl.SSLHandshakeException("unknown failure")))
+    }
+
+    @Test fun networkRecoveryOnlyWakesPendingRetriesOrRetiresAnUnusablePath() {
+        fun plan(retry: Boolean = false, active: Boolean = false, lost: Boolean = false,
+                 protectedRoute: Boolean = false, busy: Boolean = false) =
+            ReconnectPolicy.onNetworkAvailable(retry, active, lost, protectedRoute, busy)
+        assertEquals(ReconnectPolicy.Recovery.RETRY, plan(retry = true))
+        assertEquals(ReconnectPolicy.Recovery.REPLACE, plan(active = true, lost = true))
+        assertEquals(ReconnectPolicy.Recovery.KEEP, plan(active = true))
+        assertEquals(ReconnectPolicy.Recovery.KEEP, plan(active = true, lost = true, protectedRoute = true))
+        assertEquals(ReconnectPolicy.Recovery.KEEP, plan(active = true, lost = true, busy = true))
+        assertEquals(ReconnectPolicy.Recovery.KEEP, plan())
+    }
 }

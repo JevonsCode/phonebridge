@@ -110,7 +110,19 @@ final class PhoneLink {
     connection = NWConnection(to: .url(url), using: parameters)
     connection.start(queue: queue)
   }
-  func close() { connection.cancel() }
+  // Access the watchdog on the same actor as the receive loop. It also
+  // bounds a connection that Network.framework leaves in the waiting state.
+  private var watchdog: DispatchWorkItem?
+  func arm(_ seconds: TimeInterval) {
+    watchdog?.cancel()
+    let item = DispatchWorkItem { [connection] in connection.cancel() }
+    watchdog = item
+    queue.asyncAfter(deadline: .now() + seconds, execute: item)
+  }
+  func close() {
+    watchdog?.cancel()
+    connection.cancel()
+  }
   func send(_ message: String) async throws {
     let context = NWConnection.ContentContext(
       identifier: "envelope", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
@@ -118,7 +130,7 @@ final class PhoneLink {
       connection.send(
         content: Data(message.utf8), contentContext: context, isComplete: true,
         completion: .contentProcessed { error in
-          if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+          if error != nil { continuation.resume(throwing: LinkError.closed) } else { continuation.resume() }
         })
     }
   }
@@ -144,6 +156,55 @@ final class PhoneLink {
         }
       }
       if let value { return value }
+    }
+  }
+}
+
+// Reuse only the invitation while this test is running. Each accepted connection
+// builds its own handler, so previous observations and action IDs cannot survive.
+extension PhoneLink {
+  typealias Handler = @MainActor ([String: Any]) throws -> [String: Any]
+  @MainActor static func serve(
+    url: URL, key: String, room: String?, cellular: Bool,
+    makeHandler: @MainActor () -> Handler
+  ) async throws {
+    var deadline = ProcessInfo.processInfo.systemUptime + 45
+    var delay: UInt64 = 1
+    while !Task.isCancelled {
+      let remaining = deadline - ProcessInfo.processInfo.systemUptime
+      guard remaining > 0 else { return }
+      let link = try PhoneLink(url: url, room: room, cellular: cellular)
+      do {
+        defer { link.close() }
+        link.arm(min(remaining, 12))
+        let invitation = Invitation(secret: key)
+        try await link.send(invitation.proof)
+        let cipher = try await invitation.accept(link.receive())
+        let respond = makeHandler()
+        try await link.send(cipher.seal(["type": "ready", "version": 1, "probes": true]))
+        delay = 1
+        deadline = 0
+        while !Task.isCancelled {
+          link.arm(30)
+          let request = try await cipher.open(link.receive())
+          if let kind = request["type"] as? String {
+            if kind == "stop" { return }
+            guard kind == "ping" else { throw LinkError.invalid }
+            try await link.send(cipher.seal(["type": "pong"]))
+            continue
+          }
+          guard let id = request["id"] as? String else { throw LinkError.invalid }
+          var response = try respond(request)
+          response["id"] = id
+          try await link.send(cipher.seal(response))
+        }
+      } catch LinkError.closed {
+        // Never resend a request or a reply. Invalid authentication, malformed
+        // messages and owner stop do not enter this transport-only retry path.
+        if deadline == 0 { deadline = ProcessInfo.processInfo.systemUptime + 45 }
+        try await Task.sleep(nanoseconds: delay * 1_000_000_000)
+        delay = min(delay * 2, 4)
+      }
     }
   }
 }

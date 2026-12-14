@@ -1,3 +1,4 @@
+import { Heartbeat, heartbeatMs } from './heartbeat.js';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -44,15 +45,14 @@ export function createRelayServer({ prefix = '/phonebridge', roomIds }: { prefix
       const room: Room = current ?? { desktop: ws };
       if (desktop) rooms.set(id, room);
       else room.device = ws;
-      let alive = true;
+      const heartbeat = new Heartbeat();
       const timer = setInterval(() => {
-        if (!alive) return ws.terminate();
-        alive = false;
+        if (!heartbeat.canPing()) return ws.terminate();
         if (ws.readyState === WebSocket.OPEN) ws.ping();
-      }, 20000);
+      }, heartbeatMs);
       timer.unref();
       ws.on('pong', () => {
-        alive = true;
+        heartbeat.received();
       });
       ws.on('error', () => ws.terminate());
       ws.on('message', (data, binary) => {
@@ -61,6 +61,7 @@ export function createRelayServer({ prefix = '/phonebridge', roomIds }: { prefix
           ws.terminate();
           return;
         }
+        heartbeat.received();
         peer.send(data, { binary: false });
       });
       ws.on('close', () => {

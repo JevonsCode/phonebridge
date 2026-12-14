@@ -14,26 +14,27 @@ struct Loopback {
             preconditionFailure("Unencrypted transport over mobile must be rejected")
         } catch LinkError.invalid {}
         let env = ProcessInfo.processInfo.environment
-        let link = try PhoneLink(url: URL(string: env["PB_URL"]!)!, room: nil)
-        defer { link.close() }
-        let invitation = Invitation(secret: env["PB_SESSION"]!)
-        try await link.send(invitation.proof)
-        let channel = try await invitation.accept(link.receive())
-        try await link.send(channel.seal(["type":"ready","version":1]))
-        while true {
-            let input = try await channel.open(link.receive())
-            guard let key = input["id"] as? String, let method = input["method"] as? String else { throw LinkError.invalid }
-            var result: [String:Any]
-            switch method {
-            case "state":
-                result = ["packageName":"example.app","nodes":[],"truncated":false]
-            case "tap":
-                guard let params = input["params"] as? [String:Any], params["x"] as? Int == 25,
-                    (input["scope"] as? String)?.isEmpty == false else { throw LinkError.invalid }
-                result = ["performed":true]
-            default: throw LinkError.invalid
+        var actions = 0
+        try await PhoneLink.serve(url: URL(string: env["PB_URL"]!)!, key: env["PB_SESSION"]!,
+                                  room: env["PB_ROOM"], cellular: false) {
+            var observations = 0
+            return { input in
+                guard let method = input["method"] as? String else { throw LinkError.invalid }
+                switch method {
+                case "state":
+                    observations += 1
+                    return ["result": ["packageName":"example.app","nodes":[],"truncated":false,
+                                      "actions":actions, "observations":observations] as [String:Any]]
+                case "tap":
+                    guard let params = input["params"] as? [String:Any], params["x"] as? Int == 25,
+                        (input["scope"] as? String)?.isEmpty == false else { throw LinkError.invalid }
+                    actions += 1
+                    // Simulate losing the path after performing the action but before its reply.
+                    if params["y"] as? Int == 13 { throw LinkError.closed }
+                    return ["result": ["performed":true]]
+                default: throw LinkError.invalid
+                }
             }
-            try await link.send(channel.seal(["id":key,"result":result]))
         }
     }
 }

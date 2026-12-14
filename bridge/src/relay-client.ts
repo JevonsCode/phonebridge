@@ -1,3 +1,4 @@
+import { Heartbeat, heartbeatMs } from './heartbeat.js';
 import { networkInterfaces } from 'node:os';
 import tls from 'node:tls';
 import { WebSocket } from 'ws';
@@ -69,7 +70,7 @@ export function startRelay(
     if (stopped) return;
     report('connecting');
     let problem: RelayState = 'unavailable';
-    let alive = true;
+    const heartbeat = new Heartbeat();
     let hub: WebSocket | undefined;
     let session: ReturnType<typeof acceptDevice> | undefined;
     const link = new WebSocket(profile.desktop, {
@@ -80,13 +81,12 @@ export function startRelay(
       headers: { Authorization: 'Bearer ' + profile.room },
     });
     const beat = setInterval(() => {
-      if (!alive) return link.terminate();
-      alive = false;
+      if (!heartbeat.canPing()) return link.terminate();
       if (link.readyState === WebSocket.OPEN) link.ping();
-    }, 20000);
+    }, heartbeatMs);
     beat.unref();
     link.on('pong', () => {
-      alive = true;
+      heartbeat.received();
     });
     cancel = () => {
       clearInterval(beat);
@@ -121,6 +121,7 @@ export function startRelay(
     link.on('message', (data, binary) => {
       if (binary || stopped) return link.terminate();
       try {
+        heartbeat.received();
         if (session) {
           if (hub?.readyState !== WebSocket.OPEN || hub.bufferedAmount > 4 * 1024 * 1024) return link.terminate();
           const plain = session.open(data.toString());

@@ -10,28 +10,21 @@ final class PhoneBridgeTests: XCTestCase {
     else {
       throw XCTSkip("Start the session in PhoneBridge on the Mac.")
     }
-    let session = PhoneSession(bundle: target, actions: env["PB_ACTIONS"] == "1")
-    let invitation = Invitation(secret: key)
-    let link = try PhoneLink(url: url, room: env["PB_ROOM"], cellular: env["PB_CELLULAR"] == "1")
-    defer { link.close() }
-    try await link.send(invitation.proof)
-    let cipher = try await invitation.accept(link.receive())
-    try await link.send(cipher.seal(["type": "ready", "version": 1]))
-    while !Task.isCancelled {
-      let request: [String: Any]
-      do { request = try await cipher.open(link.receive()) } catch LinkError.closed { return }
-      guard let id = request["id"] as? String else { throw LinkError.invalid }
-      var reply: [String: Any] = ["id": id]
-      do {
-        reply["result"] = try session.run(request)
-      } catch let error as PhoneFailure {
-        reply["error"] = ["code": error.code, "message": error.message]
-      } catch {
-        reply["error"] = [
-          "code": "WINDOW_CHANGED", "message": "Observe the device again before acting.",
-        ]
+    try await PhoneLink.serve(
+      url: url, key: key, room: env["PB_ROOM"], cellular: env["PB_CELLULAR"] == "1"
+    ) {
+      let session = PhoneSession(bundle: target, actions: env["PB_ACTIONS"] == "1")
+      return { request in
+        do {
+          return ["result": try session.run(request)]
+        } catch let error as PhoneFailure {
+          return ["error": ["code": error.code, "message": error.message]]
+        } catch {
+          return ["error": [
+            "code": "WINDOW_CHANGED", "message": "Observe the device again before acting.",
+          ]]
+        }
       }
-      try await link.send(cipher.seal(reply))
     }
   }
 }

@@ -151,6 +151,11 @@ test(
     assert.equal(session.relay.roomId, roomId);
     session.onConnected();
     assert.equal(manager.status.state, 'connected');
+    session.onReconnecting();
+    assert.equal(manager.status.state, 'reconnecting');
+    await assert.rejects(manager.command(opts));
+    session.onConnected();
+    assert.equal(manager.status.state, 'connected');
     await assert.rejects(manager.command(opts));
     const close = once(child, 'close');
     manager.stop();
