@@ -121,7 +121,18 @@ try {
   console.log('Swipe changed the status label.');
   const entry = next.nodes.find(n => n.resourceId === 'entry');
   assert(entry?.editable, 'The text field must be visible and editable');
-  await command('set_text', { nodeId: entry.id, text: 'bridge' });
+  try {
+    await command('set_text', { nodeId: entry.id, text: 'bridge' });
+  } catch (error) {
+    // Observe once for diagnosis. Never retry a failed input.
+    if (error.code === 'WINDOW_CHANGED') {
+      const check = await state().catch(() => undefined);
+      const value = check && text(check, 'entry');
+      console.error('Fixture field after input:', value === 'bridge' ? 'complete'
+        : value === '' ? 'empty' : value === undefined ? 'unavailable' : 'different');
+    }
+    throw error;
+  }
   const edited = await state();
   assert.equal(text(edited, 'entry'), 'bridge');
   assert.equal(text(edited, 'status'), 'Swiped');

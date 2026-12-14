@@ -234,6 +234,28 @@ final class PhoneSession {
     ]
   }
 
+  // Accessibility can briefly report a prefix even after typeText returns.
+  // Poll only the same field, never type a second time or expose its contents.
+  private func confirmInput(
+    _ element: XCUIElement, original: Node, expected: String, link: PhoneLink
+  ) throws {
+    let end = ProcessInfo.processInfo.systemUptime + 2
+    let unconfirmed = PhoneFailure(
+      "WINDOW_CHANGED", "Input could not be confirmed. Read the field before continuing.")
+    while true {
+      try link.requireOpen()
+      guard app.state == .runningForeground else { throw unconfirmed }
+      let field = try element.snapshot()
+      guard field.elementType == original.kind, field.identifier == original.name,
+        !original.name.isEmpty || field.label == original.label else { throw unconfirmed }
+      let value = field.value as? String
+      if value == expected || (expected.isEmpty && value == element.placeholderValue) { return }
+      guard !expected.isEmpty, expected.hasPrefix(value ?? "") || value == element.placeholderValue,
+        ProcessInfo.processInfo.systemUptime < end else { throw unconfirmed }
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+  }
+
   func run(_ request: [String: Any], on link: PhoneLink) throws -> [String: Any] {
     guard let method = request["method"] as? String, let p = request["params"] as? [String: Any],
       let newScope = request["scope"] as? String, let deadline = request["deadline"] as? Double
@@ -342,20 +364,20 @@ final class PhoneSession {
         try inTime(focusDeadline)
         element.tap()
         editingField = (element, node)
+        // Wait briefly for a software keyboard. A hardware keyboard may have
+        // no visible surface, so always revalidate the field independently.
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 1.5)
         try ready(allowEditing: true)
-        // Focusing a field can scroll the app,
-        // replace the field, or put another surface in front of the target.
         let focused = try element.snapshot()
         guard element.isHittable, focused.elementType == node.kind,
           focused.identifier == node.name, focused.label == node.label,
           (focused.value as? String ?? "").isEmpty || focused.value as? String == element.placeholderValue
-        else { throw changed }
+        else {
+          throw PhoneFailure("WINDOW_CHANGED", "The selected field changed before typing.")
+        }
         try inTime()
         if !text.isEmpty { element.typeText(text) }
-        guard
-          element.value as? String == text
-            || (text.isEmpty && element.value as? String == element.placeholderValue)
-        else { throw changed }
+        try confirmInput(element, original: node, expected: text, link: link)
       } else {
         switch p["action"] as? String ?? "click" {
         case "click": element.tap()
