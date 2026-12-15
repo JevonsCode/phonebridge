@@ -427,6 +427,34 @@ void main() {
     },
   );
 
+  testWidgets('cancelling a rescan keeps the accepted pairing pending', (
+    tester,
+  ) async {
+    await editFirstComputerDraft(tester);
+    final pair = await connectSecondComputer(tester);
+    final scan = find.byKey(const Key('scan-pairing'));
+    await tester.ensureVisible(scan);
+    await tester.pumpAndSettle();
+    await tester.tap(scan);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('connect'))).onPressed,
+      isNull,
+    );
+    selectedStatus = {
+      'selectedConnected': true,
+      'selectedConnecting': false,
+      'endpoint': pair['endpoint'],
+    };
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(scan, findsNothing);
+    expect(calls.where((call) => call.method == 'connect'), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('an earlier connection finishing cannot close a new scan draft', (
     tester,
   ) async {

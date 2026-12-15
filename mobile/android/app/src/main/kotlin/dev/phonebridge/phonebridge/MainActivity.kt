@@ -28,9 +28,8 @@ class MainActivity : FlutterActivity() {
     private var updater: AppUpdater? = null
     private var updateEvents: EventChannel? = null
     private companion object {
-        /** Process-wide: the DUMP-protected alias hands the request to the regular owner task. */
+        /** Keep an unconsumed request across activity recreation until Flutter takes it. */
         var pendingUsbPairing: Map<String, Any>? = null
-        const val FORWARDED_USB_PAIRING = "dev.phonebridge.phonebridge.FORWARDED_USB_PAIRING"
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -297,14 +296,7 @@ class MainActivity : FlutterActivity() {
      * reviews the computer and confirms consent before anything connects.
      */
     private fun acceptUsbPairing(value: Intent?) {
-        if (value?.getBooleanExtra(FORWARDED_USB_PAIRING, false) == true && !viaUsbAlias(value)) {
-            value.removeExtra(FORWARDED_USB_PAIRING)
-            if (pendingUsbPairing != null) requestOwnerUnlock()
-            return
-        }
         if (value?.action != UsbLinkPolicy.ACTION_PAIR || !viaUsbAlias(value)) return
-        // Hand over to the regular PhoneBridge task, so the owner sees one App, not a second copy.
-        forwardToOwnerTask()
         val token = value.getStringExtra("token") ?: return
         val port = value.getIntExtra("port", -1)
         val endpoint = value.getStringExtra("endpoint")
@@ -317,19 +309,14 @@ class MainActivity : FlutterActivity() {
             BridgeSession.initialize(this)
             BridgeSession.usbPairingOffered(token, port)
             if (BridgeSession.isKnownToken(token)) return
+            // The protected alias already targets this singleTop activity. Starting
+            // MainActivity and finishing it can close the very same owner window.
             pendingUsbPairing = mapOf("endpoint" to normalized, "token" to token, "name" to name)
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed && pendingUsbPairing != null) requestOwnerUnlock()
+            }
         } catch (_: Exception) {
             Log.w("PhoneBridgeConnection", "Rejected USB pairing request.")
-        }
-    }
-
-    private fun forwardToOwnerTask() {
-        // Runs after the extras were read below; posting keeps the order explicit.
-        BridgeSession.main.post {
-            startActivity(Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(FORWARDED_USB_PAIRING, true))
-            finish()
         }
     }
 

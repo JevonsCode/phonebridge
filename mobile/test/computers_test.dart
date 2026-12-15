@@ -601,6 +601,58 @@ void main() {
   );
 
   testWidgets(
+    'a second confirmation after native acceptance never leaks a key error onto the connected page',
+    (tester) async {
+      await pairAnother(tester);
+      await fillNewPairing(tester);
+      final submit = find.byKey(const Key('connect'));
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      // The system accepted the credentials but the socket has not opened yet.
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      expect(find.text('正在连接…'), findsOneWidget);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      entries.last.addAll({'state': 'connected', 'connected': true});
+      connecting = false;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('scan-pairing')), findsNothing);
+      expect(calls.where((call) => call.method == 'connect'), hasLength(1));
+      expect(find.textContaining('请输入电脑端生成的完整配对密钥'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'invalid manual key feedback stays on the pairing form of the new computer',
+    (tester) async {
+      await pairAnother(tester);
+      await fillNewPairing(tester);
+      final key = find.widgetWithText(TextField, '配对密钥');
+      await tester.enterText(key, 'short');
+      final consent = find.byKey(const Key('consent'));
+      await tester.ensureVisible(consent);
+      await tester.pumpAndSettle();
+      await tester.tap(consent);
+      await tester.pump();
+      final submit = find.byKey(const Key('connect'));
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      final warning = find.textContaining('请输入电脑端生成的完整配对密钥');
+      expect(warning, findsOneWidget);
+      expect(calls.where((call) => call.method == 'connect'), isEmpty);
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      expect(connected, isTrue);
+      expect(warning, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'only the submitted new computer connection closes the pairing form',
     (tester) async {
       entries.first['resumeAllowed'] = true;

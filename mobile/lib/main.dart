@@ -76,6 +76,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
   bool openingScanner = false;
   String? error;
   bool pairingPrefilled = false;
+  bool invalidPairingKey = false;
   // Set when the pairing form was pre-filled by a USB-debugging-authorized computer.
   String? usbPairingName;
   // The owner closed the "computer has no PhoneBridge" card for this plug-in.
@@ -264,6 +265,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
       manual = false;
       endpoint.text = address;
       token.text = key;
+      invalidPairingKey = false;
       consent = false;
       insecureLocal = false;
       pairingPrefilled = true;
@@ -317,12 +319,22 @@ class _ConnectionPageState extends State<ConnectionPage> {
     }
   }
 
+  // Native accepts the key before the socket handshake finishes. Once accepted,
+  // the draft has been consumed, even after the method channel stops being busy.
+  bool get pairingOptionsLocked =>
+      busy || openingScanner || pairingTargetEndpoint != null;
+
+  bool get canConfirmPairing =>
+      showPairing &&
+      !pairingOptionsLocked &&
+      !startingDesktop &&
+      consent &&
+      enabled;
+
   Future<void> connect() async {
-    if (busy || openingScanner || startingDesktop || !consent || !enabled) {
-      return;
-    }
+    if (!canConfirmPairing) return;
     if (!RegExp(r'^[A-Za-z0-9_-]{32,256}$').hasMatch(token.text.trim())) {
-      setState(() => error = '请输入电脑端生成的完整配对密钥（32–256 个字母、数字、- 或 _）');
+      setState(() => invalidPairingKey = true);
       return;
     }
     final target = endpoint.text.trim();
@@ -379,6 +391,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
   }
 
   void pairingCredentialsChanged() => setState(() {
+    invalidPairingKey = false;
     usbPairingName = null;
     packages.text = _defaultPairingPackages;
     packagesEdited = false;
@@ -389,7 +402,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
   });
 
   void completePairingIfConnected() {
-    if (!showPairing || pairingTargetEndpoint == null) return;
+    if (!showPairing || openingScanner || pairingTargetEndpoint == null) return;
     final id = pairingTargetComputerId;
     final targetConnected = status.containsKey('selectedConnected')
         ? connected &&
@@ -507,12 +520,11 @@ class _ConnectionPageState extends State<ConnectionPage> {
   }
 
   Future<void> scanPairing() async {
-    if (busy || startingDesktop) return;
+    if (busy || openingScanner || startingDesktop) return;
     setState(() {
       busy = true;
+      openingScanner = true;
       error = null;
-      pairingTargetEndpoint = null;
-      pairingTargetComputerId = null;
     });
     try {
       final pairing = await Navigator.of(context).push<PairingData>(
@@ -538,8 +550,12 @@ class _ConnectionPageState extends State<ConnectionPage> {
       await refresh();
       if (!mounted) return;
       setState(() {
+        // Cancel leaves the prior submission intact. Only a new code replaces it.
+        pairingTargetEndpoint = null;
+        pairingTargetComputerId = null;
         endpoint.text = pairing.endpoint;
         token.text = pairing.token;
+        invalidPairingKey = false;
         usbPairingName = null;
         // A different computer must never inherit an earlier acknowledgement.
         consent = false;
@@ -549,19 +565,20 @@ class _ConnectionPageState extends State<ConnectionPage> {
         packagesEdited = false;
       });
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() {
+          busy = false;
+          openingScanner = false;
+          completePairingIfConnected();
+        });
+      }
     }
   }
 
   Future<void> scanFromHome() async {
     if (busy || startingDesktop || openingScanner) return;
-    setState(() => openingScanner = true);
-    try {
-      preparePairing();
-      await scanPairing();
-    } finally {
-      if (mounted) setState(() => openingScanner = false);
-    }
+    preparePairing();
+    await scanPairing();
   }
 
   String get computerAddress {
@@ -593,6 +610,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
   );
 
   void openPairing() => setState(() {
+    invalidPairingKey = false;
     showPairing = true;
     manual = false;
     pairingTargetEndpoint = null;
@@ -2086,7 +2104,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
             subtitle: packagesEdited
                 ? '${packages.text.split('\n').length} ${tr(context, '个应用 · 点击修改')}'
                 : '默认全部应用 · 点击修改；重新配对会保留原授权',
-            onTap: busy ? null : () => openAppAccess(draft: true),
+            onTap: pairingOptionsLocked
+                ? null
+                : () => openAppAccess(draft: true),
           ),
         ],
       ),
@@ -2096,7 +2116,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
           CheckboxListTile(
             key: const Key('insecure-local'),
             value: insecureLocal,
-            onChanged: busy || openingScanner
+            onChanged: pairingOptionsLocked
                 ? null
                 : (v) => setState(() => insecureLocal = v ?? false),
             title: Text(
@@ -2114,7 +2134,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
           CheckboxListTile(
             key: const Key('consent'),
             value: consent,
-            onChanged: busy || openingScanner
+            onChanged: pairingOptionsLocked
                 ? null
                 : (v) => setState(() => consent = v ?? false),
             title: Text(
@@ -2132,7 +2152,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
           CheckboxListTile(
             key: const Key('remember-pairing'),
             value: remember,
-            onChanged: busy || openingScanner
+            onChanged: pairingOptionsLocked
                 ? null
                 : (v) => setState(() => remember = v ?? false),
             title: Text(tr(context, '记住电脑与授权'), style: TextStyle(fontSize: 14)),
@@ -2146,14 +2166,26 @@ class _ConnectionPageState extends State<ConnectionPage> {
         ],
       ),
       const SizedBox(height: 24),
+      if (invalidPairingKey)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+            tr(context, '请输入电脑端生成的完整配对密钥（32–256 个字母、数字、- 或 _）'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
       FilledButton.icon(
         key: const Key('connect'),
-        onPressed:
-            busy || openingScanner || startingDesktop || !consent || !enabled
-            ? null
-            : connect,
+        onPressed: canConfirmPairing ? connect : null,
         icon: const Icon(Icons.link_rounded),
-        label: Text(tr(context, busy ? '正在连接…' : '确认连接')),
+        label: Text(
+          tr(
+            context,
+            busy || (pairingTargetEndpoint != null && connecting)
+                ? '正在连接…'
+                : '确认连接',
+          ),
+        ),
       ),
       const SizedBox(height: 12),
       Text(
