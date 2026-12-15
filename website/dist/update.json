@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "versionName": "0.11.0",
-  "versionCode": 4036,
-  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.11.0/phonebridge-0.11.0-arm64.apk",
-  "sha256": "c227e0ad4502aef8df25ac1b107381d483d3a2c81ef5a8da73c0ace0f32a4dbb",
+  "versionName": "0.11.1",
+  "versionCode": 4037,
+  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.11.1/phonebridge-0.11.1-arm64.apk",
+  "sha256": "e0395c22a77d0cd89a4757edd4a1546e7d1f8cdcdc0edf78c659351c413b35be",
   "size": 39020484,
-  "notes": "Android 0.11.0 新增可选的自建加密中继，改善断网、切换网络和临时 TLS 断流后的自动重连。手机和电脑都能访问同一 WSS 入口时，可通过 Wi-Fi 或移动数据连接，无需 USB 或 ADB。使用中继请同时升级桌面端。已在安卓模拟器上验证从 0.10.0 覆盖安装。"
+  "notes": "Android 0.11.1 修复了配对成功后仍提示密钥不完整的问题。等待电脑响应时，确认按钮显示「正在连接…」，重复点击不会再次提交。取消重新扫码后，原来的连接会继续。手动输入的密钥有误时，提示只在配对页显示。\n\n修复了通过 USB 发起配对时确认页偶尔自动关闭的问题。连接仍需在手机上由你确认。\n\n已安装 0.11.0 的用户可以直接覆盖升级。桌面端保持 0.11.0，无需重新配对。"
 }
