@@ -6,6 +6,12 @@ PhoneBridge lets your AI assistant inspect a screen, take screenshots, tap, swip
 
 [Official website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [Download for Android, Windows or Mac](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/#downloads) · [Report an issue](https://github.com/JevonsCode/phonebridge/issues)
 
+## Android 0.11.1
+
+Tap **Connect** once. The button shows **Connecting…** while the computer responds. Cancelling a new scan keeps the previous pairing request active. A mistyped key now shows a warning only on the pairing screen.
+
+This update also fixes a USB pairing window that could close before you confirmed the connection. To upgrade in place from 0.11.0, open **Settings → About** on Android and check for updates. The desktop app stays at 0.11.0.
+
 ## What's new in 0.11.0
 
 - **Cross-network connections**. Android can connect over Wi-Fi or mobile data when both devices can reach the same [self-hosted WSS relay](docs/relay.md). Relay mode is off by default and requires no USB or ADB.
@@ -13,7 +19,7 @@ PhoneBridge lets your AI assistant inspect a screen, take screenshots, tap, swip
 - **Connection recovery**. Android retries when connectivity returns. On iPhone and iPad, a running test can reconnect for up to 45 seconds. Reacquire control and check the screen before continuing. Pending actions are never replayed.
 - **Mac startup**. Fixed a connection failure when macOS launches an installed copy from a temporary isolated path.
 
-[Desktop 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.11.0) · [Android 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.11.0). Desktop and Android update separately. Update both to use the relay. An in-place Android upgrade from 0.10.0 was verified on an emulator.
+[Desktop 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.11.0) · [Android 0.11.1](https://github.com/JevonsCode/phonebridge/releases/tag/v0.11.1). The desktop and Android apps update separately. The encrypted relay requires 0.11.0 or later on both devices.
 
 ## Install and pair
 

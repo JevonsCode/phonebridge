@@ -6,6 +6,12 @@
 
 [官方网站](https://xn--8ovp9s.xn--m8txu.com/phonebridge/) · [English website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.11.0/phonebridge-0.11.0-windows-setup.exe) · [下载 Mac 客户端](https://xn--8ovp9s.xn--m8txu.com/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.11.0/phonebridge-0.11.0-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
 
+## 安卓版 0.11.1
+
+配对时点一次「确认连接」即可。等待电脑响应时，按钮会显示「正在连接…」。取消重新扫码，原来的配对请求仍然有效。手动输入的密钥有误时，提示只出现在配对页。
+
+这次更新还修复了 USB 配对时确认窗口意外关闭的问题。已安装 0.11.0 的用户可以从「设置 → 关于 → 应用更新」直接升级，桌面端保持 0.11.0。
+
 ## 0.11.0 更新
 
 - **跨网络连接**。Android 手机与电脑无法直连时，可以通过同一个[自建 WSS 中继](docs/relay.md)连接，支持 Wi-Fi 和移动数据。中继默认关闭，配对后不需要 USB 或 ADB。
@@ -13,7 +19,7 @@
 - **断线恢复**。Android 会在网络恢复时提前重试。iPhone 和 iPad 在测试仍运行时尝试重连，最长 45 秒。恢复连接后要重新获取控制权，先查看屏幕再继续。之前的点击不会自动重发。
 - **Mac 启动修复**。修复从系统隔离路径启动时反复提示安装、后台服务无法连接的问题。
 
-[桌面版 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.11.0) · [安卓版 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.11.0)。桌面和安卓可独立升级。旧版直连仍可使用，中继需两端都更新。本版安卓已在模拟器验证从 0.10.0 覆盖安装。
+[桌面版 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.11.0) · [安卓版 0.11.1](https://github.com/JevonsCode/phonebridge/releases/tag/v0.11.1)。桌面和安卓可独立升级。使用加密中继时，两端均需 0.11.0 或更高版本。
 
 PhoneBridge 提供手机执行工具，不内置大模型，也不承诺“完全控制手机”。无障碍权限需要机主在系统设置中亲自开启。微信功能基于可见界面，不读取私有聊天数据库。真机兼容性与验证范围见 [验证记录](docs/verification.md)。
 

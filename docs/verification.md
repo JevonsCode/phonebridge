@@ -2,6 +2,13 @@
 
 This document records evidence, not planned capabilities. Update it when tests finish. No private phone data, screenshots, tokens or serial numbers belong here.
 
+## Android 0.11.1 pairing (2026-12-15)
+
+- On an Android API 36 emulator, the signed ARM64 release upgraded from 0.11.0 (4036) to 0.11.1 (4037) with the same package name, signer and first install time. The Android permission list was unchanged.
+- We reproduced the USB confirmation window closing both at cold start and while PhoneBridge was open. After the fix, both paths kept the form visible and waited for the owner to confirm.
+- Three Flutter regression tests cover repeat confirmation during a handshake, a manual key warning after leaving the form, and cancelling a rescan. All 153 Flutter tests and 264 Android unit tests passed. Static analysis reported no issues.
+- A separate physical Android 0.11.0 test used mobile data with Wi-Fi off. An isolated desktop service received encrypted commands through the relay. We opened Calculator and verified two tab changes, then repeated the tab changes after reconnecting to the desktop app.
+
 ## v0.11.0 wireless connections (2026-12-15)
 
 - On a disposable Android 36.1 emulator, the published 0.10.0 ARM64 APK upgraded to 0.11.0 (4036). Both builds opened in the foreground. The app ID and first install time stayed the same. The APK signature matches previous preview builds.
