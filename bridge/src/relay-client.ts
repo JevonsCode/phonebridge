@@ -2,7 +2,8 @@ import { Heartbeat, heartbeatMs } from './heartbeat.js';
 import { networkInterfaces } from 'node:os';
 import tls from 'node:tls';
 import { WebSocket } from 'ws';
-import type { RelayProfile } from './pairing.js';
+import { desktopHeaders, type RelayProfile } from './pairing.js';
+import { hello2Schema } from './protocol.js';
 import { acceptDevice } from './relay-session.js';
 
 export type RelayState =
@@ -13,6 +14,8 @@ export type RelayState =
   | 'unavailable'
   | 'certificate'
   | 'redirect'
+  | 'wrong-device'
+  | 'storage'
   | 'route';
 
 // Scope OS trust to this WSS client. Never change the Hub's or other clients' TLS settings.
@@ -27,7 +30,7 @@ export function relayTlsOptions(read: (source: 'default' | 'system') => string[]
   return { ca, rejectUnauthorized: true, followRedirects: false };
 }
 
-export function openLocalHub(endpoint: string, token: string) {
+export function openLocalHub(endpoint: string, token: string, viaRelay = false) {
   // Recheck after network changes. A captured pairing key cannot choose a destination.
   const url = new URL(endpoint);
   if (
@@ -46,7 +49,7 @@ export function openLocalHub(endpoint: string, token: string) {
   return new WebSocket(endpoint, {
     localAddress: url.hostname,
     handshakeTimeout: 5000,
-    headers: { Authorization: 'Bearer ' + token },
+    headers: { Authorization: 'Bearer ' + token, ...(viaRelay ? { 'X-PhoneBridge-Transport': 'relay' } : {}) },
     followRedirects: false,
     perMessageDeflate: false,
     maxPayload: 32768,
@@ -58,7 +61,8 @@ export function startRelay(
   profile: RelayProfile,
   token: string,
   hubEndpoint: () => string,
-  report: (state: RelayState) => void
+  report: (state: RelayState) => void,
+  bind?: (deviceId: string) => boolean
 ): () => void {
   let stopped = false;
   let retry: NodeJS.Timeout | undefined;
@@ -71,6 +75,8 @@ export function startRelay(
     report('connecting');
     let problem: RelayState = 'unavailable';
     const heartbeat = new Heartbeat();
+    let identified = false;
+    let awaitingAdmission = profile.guest;
     let hub: WebSocket | undefined;
     let session: ReturnType<typeof acceptDevice> | undefined;
     const link = new WebSocket(profile.desktop, {
@@ -78,7 +84,7 @@ export function startRelay(
       maxPayload: 6 * 1024 * 1024,
       ...tlsOptions,
       perMessageDeflate: false,
-      headers: { Authorization: 'Bearer ' + profile.room },
+      headers: desktopHeaders(profile),
     });
     const beat = setInterval(() => {
       if (!heartbeat.canPing()) return link.terminate();
@@ -107,13 +113,16 @@ export function startRelay(
       link.terminate();
     });
     link.on('open', () => {
-      if (!stopped) report('waiting');
+      if (stopped) return;
+      if (awaitingAdmission) link.send('r1.wait');
+      else report('waiting');
     });
     link.on('close', () => {
       clearInterval(beat);
       hub?.terminate();
       if (stopped) return;
       report(problem);
+      if (profile.guest && problem === 'denied') return;
       retry = setTimeout(connect, problem === 'unavailable' ? delay : 30000);
       retry.unref();
       delay = Math.min(delay * 2, 30000);
@@ -122,10 +131,28 @@ export function startRelay(
       if (binary || stopped) return link.terminate();
       try {
         heartbeat.received();
+        if (awaitingAdmission && data.toString() === 'r1.ready') {
+          awaitingAdmission = false;
+          if (!session) report('waiting');
+          return;
+        }
         if (session) {
           if (hub?.readyState !== WebSocket.OPEN || hub.bufferedAmount > 4 * 1024 * 1024) return link.terminate();
           const plain = session.open(data.toString());
           if (!plain.startsWith('M')) return link.terminate();
+          if (!identified && bind) {
+            const hello = hello2Schema.parse(JSON.parse(plain.slice(1)));
+            try {
+              if (!bind(hello.deviceId)) {
+                problem = 'wrong-device';
+                return link.terminate();
+              }
+            } catch {
+              problem = 'storage';
+              return link.terminate();
+            }
+            identified = true;
+          }
           hub.send(plain.slice(1));
           delay = 1000;
           report('connected');
@@ -133,7 +160,7 @@ export function startRelay(
         }
         if (!Buffer.isBuffer(data) || data.length > 128) return link.terminate();
         const channel = (session = acceptDevice(profile.secret, data.toString()));
-        const local = (hub = openLocalHub(hubEndpoint(), token));
+        const local = (hub = openLocalHub(hubEndpoint(), token, true));
         local.on('upgrade', response => {
           if (response.headers['x-phonebridge-protocol'] !== '2') link.terminate();
         });

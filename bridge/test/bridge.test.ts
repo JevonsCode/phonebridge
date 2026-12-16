@@ -1,6 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { privateIPv4Range } from '../src/hub-url.js';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -163,7 +164,7 @@ test('request size and JSON content type are bounded', async t => {
   assert.equal(wrongType.status, 415);
 });
 
-const localLanAddress = Object.values(networkInterfaces()).flat().find(item => item && item.family === 'IPv4' && !item.internal)?.address;
+const localLanAddress = Object.values(networkInterfaces()).flat().find(item => item && item.family === 'IPv4' && !item.internal && privateIPv4Range(item.address))?.address;
 for (const host of ['127.0.0.1', ...(localLanAddress ? [localLanAddress] : [])]) {
 test(`MCP stdio discovers tools and returns state/image/error through real hub (${host === '127.0.0.1' ? 'loopback' : 'local LAN interface'})`, async t => {
   const { token, url, connect } = await setup(t, 1000, host);

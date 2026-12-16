@@ -8,6 +8,7 @@ import 'design.dart';
 import 'desktop_activity.dart';
 import 'tray.dart';
 import 'relay_settings.dart';
+import 'pairing_qr.dart';
 import 'iphone.dart';
 
 bool isStableMcpConfiguration(Map<String, dynamic>? config) {
@@ -110,6 +111,10 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (c.status?.pairingRoom != null) ...[
+                RoomPicker(controller: c, status: c.status!, t: t),
+                const SizedBox(height: 14),
+              ],
               if (pairingAvailable)
                 _pairingImage(c.status!, size: 240)
               else
@@ -145,18 +150,12 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
     ),
   );
 
-  Widget _pairingImage(DesktopStatus status, {double size = 184}) => Semantics(
-    label: t('手机配对二维码', 'Phone pairing QR code'),
-    child: Image.memory(
-      status.qr!,
-      width: size,
-      height: size,
-      errorBuilder: (_, _, _) => SizedBox(
-        width: size,
-        height: size,
-        child: const Icon(Icons.qr_code_rounded, size: 96, color: muted),
-      ),
-    ),
+  Widget _pairingImage(DesktopStatus status, {double size = 184}) => PairingQr(
+    bytes: status.qr!,
+    size: size,
+    zh: zh,
+    issuedAt: status.qrIssuedAt,
+    expiresAt: status.qrExpiresAt,
   );
 
   Future<void> renamePhone(BuildContext context, DesktopDevice device) async {
@@ -308,6 +307,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
     if (target == null ||
         targetDevice == null ||
         !targetDevice.connected ||
+        !targetDevice.supportsFiles ||
         targetDevice.busy) {
       return;
     }
@@ -594,7 +594,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
 
   Widget _androidDownload() => Row(
     children: [
-      // Bundled QR for https://xn--8ovp9s.xn--m8txu.com/phonebridge/android/
+      // Bundled QR for https://jevonscode.github.io/phonebridge/android/
       // The 33 modules and four-module quiet zone fit 123 pixels at 1x.
       Image.asset(
         'assets/android-download-qr.png',
@@ -697,7 +697,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
         ? '${device.displayName} (${device.id.length > 8 ? device.id.substring(0, 8) : device.id})'
         : device.displayName;
     final targetReady = devices.any(
-      (d) => d.id == fileDeviceId && d.connected && !d.busy && !d.isIPhone,
+      (d) => d.id == fileDeviceId && d.connected && !d.busy && d.supportsFiles,
     );
     return [
       card(
@@ -786,17 +786,53 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               label(t('手机设备', 'Phones')),
+              if (devices.length > 1) ...[
+                const SizedBox(height: 4),
+                Text(
+                  t(
+                    '选择新任务的控制目标。正在执行的任务会留在原手机上。',
+                    'Choose a phone for new tasks. Running tasks stay on their original phone.',
+                  ),
+                  style: const TextStyle(fontSize: 12, color: muted),
+                ),
+              ],
               const SizedBox(height: 12),
               for (final device in devices)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.smartphone_rounded,
-                        color: device.connected ? blue : muted,
-                        size: 22,
-                      ),
+                      if (devices.length > 1 || device.preferred)
+                        IconButton(
+                          key: Key('select-phone-${device.id}'),
+                          tooltip: device.preferred
+                              ? t('当前控制目标', 'Current control target')
+                              : t('设为控制目标', 'Use for new tasks'),
+                          onPressed:
+                              !device.connected ||
+                                  device.preferred ||
+                                  c.mutating ||
+                                  !c.ready
+                              ? null
+                              : () => c.mutate('device-management', {
+                                  'id': device.id,
+                                  'action': 'select',
+                                }),
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            device.preferred
+                                ? Icons.radio_button_checked_rounded
+                                : Icons.radio_button_unchecked_rounded,
+                            size: 21,
+                            color: device.preferred ? blue : muted,
+                          ),
+                        )
+                      else
+                        Icon(
+                          Icons.smartphone_rounded,
+                          color: device.connected ? blue : muted,
+                          size: 22,
+                        ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -821,36 +857,59 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                                   fontSize: 12,
                                 ),
                               ),
-                            Text(
-                              device.paused
-                                  ? t('已断开', 'Disconnected')
-                                  : !device.connected
-                                  ? t('离线', 'Offline')
-                                  : device.busy
-                                  ? t('使用中', 'Busy')
-                                  : t('在线', 'Online'),
-                              key: Key('device-state-${device.id}'),
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            if (device.readOnly)
-                              Text(
-                                t('仅观察', 'Read only'),
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                            if (device.controlOwnerName?.isNotEmpty == true)
-                              Text(
-                                t(
-                                  '由${device.controlOwnerName}控制',
-                                  'Controlled by ${device.controlOwnerName}',
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 3,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (device.connected)
+                                  _TransportBadge(
+                                    relay: device.viaRelay,
+                                    label: device.viaRelay
+                                        ? t('中继', 'Relay')
+                                        : t('局域网', 'LAN'),
+                                  ),
+                                if (device.preferred)
+                                  Text(
+                                    t('控制目标', 'Selected'),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: blue,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                Text(
+                                  device.paused
+                                      ? t('已断开', 'Disconnected')
+                                      : !device.connected
+                                      ? t('离线', 'Offline')
+                                      : device.busy
+                                      ? t('使用中', 'Busy')
+                                      : t('在线', 'Online'),
+                                  key: Key('device-state-${device.id}'),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                            if (device.waitingCount > 0)
-                              Text(
-                                '${t('等待控制', 'Waiting for control')} · ${device.waitingCount}',
-                                key: Key('device-waiting-${device.id}'),
-                                style: const TextStyle(fontSize: 12),
-                              ),
+                                if (device.readOnly)
+                                  Text(
+                                    t('仅观察', 'Read only'),
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                if (device.controlOwnerName?.isNotEmpty == true)
+                                  Text(
+                                    t(
+                                      '由${device.controlOwnerName}控制',
+                                      'Controlled by ${device.controlOwnerName}',
+                                    ),
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                if (device.waitingCount > 0)
+                                  Text(
+                                    '${t('等待控制', 'Waiting for control')} · ${device.waitingCount}',
+                                    key: Key('device-waiting-${device.id}'),
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
@@ -905,7 +964,9 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
       ],
       if ((Platform.isMacOS || widget.chooseFile != null) &&
           !(connected &&
-              devices.where((d) => d.connected).every((d) => d.isIPhone) &&
+              devices
+                  .where((d) => d.connected)
+                  .every((d) => !d.supportsFiles) &&
               devices.isNotEmpty)) ...[
         card(
           Column(
@@ -952,13 +1013,13 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                   items: [
                     if (fileDeviceId != null &&
                         !devices.any(
-                          (d) => d.id == fileDeviceId && !d.isIPhone,
+                          (d) => d.id == fileDeviceId && d.supportsFiles,
                         ))
                       DropdownMenuItem(
                         value: fileDeviceId,
                         child: Text('$fileDeviceId · ${t('离线', 'Offline')}'),
                       ),
-                    for (final device in devices.where((d) => !d.isIPhone))
+                    for (final device in devices.where((d) => d.supportsFiles))
                       DropdownMenuItem(
                         value: device.id,
                         child: Row(
@@ -1085,6 +1146,10 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                         ? t('添加另一台手机', 'Add another phone')
                         : t('扫码连接这台电脑', 'Scan to connect'),
                   ),
+                  if (s?.pairingRoom != null) ...[
+                    const SizedBox(height: 14),
+                    RoomPicker(controller: c, status: s!, t: t),
+                  ],
                   const SizedBox(height: 12),
                   Text(
                     connected
@@ -1552,5 +1617,43 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
         ),
       ),
     ];
+  }
+}
+
+class _TransportBadge extends StatelessWidget {
+  const _TransportBadge({required this.relay, required this.label});
+  final bool relay;
+  final String label;
+  @override
+  Widget build(BuildContext context) {
+    final color = relay ? const Color(0xFF067060) : blue;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .09),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              relay ? Icons.cloud_outlined : Icons.lan_outlined,
+              size: 15,
+              color: color,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

@@ -891,6 +891,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
           style: const TextStyle(color: Color(0xFF26734D), fontSize: 13),
         ),
       ],
+      if (connected && status['selectedViaUsb'] != true && status['selectedViaTailnet'] != true) ...[
+        const SizedBox(height: 8),
+        Center(child: ConnectionBadge(endpoint: status['endpoint'] as String?)),
+      ],
       if (status['selectedViaUsb'] == true || status['selectedViaTailnet'] == true) ...[
         const SizedBox(height: 6),
         Text(
@@ -1428,7 +1432,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
   static const usbHelp =
       '在手机「开发者选项」开启 USB 调试，插上数据线后，在系统弹窗中确认电脑指纹并勾选「始终允许」。电脑端 PhoneBridge 检测到手机后会发起配对，你在手机上核对并确认一次即可；之后插线会自动走 USB 连接，拔线后自动改用无线网络。\n\n电脑需要安装 Android platform-tools（adb）。PhoneBridge 只使用 adb 建立网络隧道和发送配对请求，不安装 App、不模拟点击，也无需开启「USB 调试（安全设置）」。\n\n撤销：在「开发者选项」点「撤销 USB 调试授权」或关闭 USB 调试；在「设置 → 设备」删除电脑会同时删除配对。锁屏、PIN 和指纹始终由系统处理。';
 
-  static const desktopDownloadUrl = 'https://xn--8ovp9s.xn--m8txu.com/phonebridge/#downloads';
+  static const desktopDownloadUrl = 'https://jevonscode.github.io/phonebridge/#downloads';
 
   /// The phone cannot install software on a computer or see its operating system over USB.
   /// It points to the website, which recommends the Mac or Windows package for that computer.
@@ -1462,7 +1466,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                   ),
                   const SizedBox(height: 8),
                   const SelectableText(
-                    'https://有点.意思.com/phonebridge/',
+                    'https://jevonscode.github.io/phonebridge/',
                     style: TextStyle(fontSize: 13),
                   ),
                   TextButton.icon(
@@ -1847,97 +1851,74 @@ class _ConnectionPageState extends State<ConnectionPage> {
                               const SizedBox(height: 12),
                             ],
 
-                            LayoutBuilder(
-                              builder: (context, constraints) {
-                                const gap = 12.0;
-                                final minWidth =
-                                    148 *
-                                    MediaQuery.textScalerOf(context).scale(14) /
-                                    14;
-                                final columns =
-                                    ((constraints.maxWidth + gap) /
-                                            (minWidth + gap))
-                                        .floor()
-                                        .clamp(1, 5);
-                                final width =
-                                    (constraints.maxWidth -
-                                        (columns - 1) * gap) /
-                                    columns;
-                                return Wrap(
-                                  spacing: gap,
-                                  runSpacing: gap,
-                                  children: [
-                                    for (final computer in filtered)
-                                      SizedBox(
-                                        width: width,
-                                        child: DeviceCard(
-                                          computer: computer,
-                                          rank: rank(computer),
-                                          expanded:
-                                              expandedId == computer['id'],
-                                          onDetails: () => updateSheet(
-                                            () => expandedId =
-                                                expandedId == computer['id']
-                                                ? null
-                                                : computer['id'] as String,
+                            DeviceGrid(
+                              cards: [
+                                for (final computer in filtered)
+                                  DeviceCard(
+                                    computer: computer,
+                                    rank: rank(computer),
+                                    expanded:
+                                        expandedId == computer['id'],
+                                    onDetails: () => updateSheet(
+                                      () => expandedId =
+                                          expandedId == computer['id']
+                                          ? null
+                                          : computer['id'] as String,
+                                    ),
+                                    onSelect: disabled
+                                        ? null
+                                        : () {
+                                            Navigator.pop(sheetContext);
+                                            perform('selectComputer', {
+                                              'id': computer['id'],
+                                            });
+                                          },
+                                    onRename: disabled
+                                        ? null
+                                        : () => edit(
+                                            () =>
+                                                renameComputer(computer),
                                           ),
-                                          onSelect: disabled
-                                              ? null
-                                              : () {
-                                                  Navigator.pop(sheetContext);
-                                                  perform('selectComputer', {
-                                                    'id': computer['id'],
-                                                  });
-                                                },
-                                          onRename: disabled
-                                              ? null
-                                              : () => edit(
-                                                  () =>
-                                                      renameComputer(computer),
-                                                ),
-                                          onForget: disabled
-                                              ? null
-                                              : () => edit(
-                                                  () =>
-                                                      forgetComputer(computer),
-                                                ),
-                                          onResume: disabled || !enabled
-                                              ? null
-                                              : () => edit(
-                                                  () => perform(
-                                                    'setComputerResumeAllowed',
-                                                    {
-                                                      'id': computer['id'],
-                                                      'enabled':
-                                                          computer['resumeAllowed'] !=
-                                                          true,
-                                                    },
-                                                  ),
-                                                ),
-                                          onStart: disabled || !enabled
-                                              ? null
-                                              : () => edit(
-                                                  () => perform(
-                                                    'startDesktopService',
-                                                    {'id': computer['id']},
-                                                  ),
-                                                ),
-                                          onActions: disabled
-                                              ? null
-                                              : (value) => edit(
-                                                  () => perform(
-                                                    'setActionsEnabled',
-                                                    {
-                                                      'id': computer['id'],
-                                                      'enabled': value,
-                                                    },
-                                                  ),
-                                                ),
-                                        ),
-                                      ),
-                                  ],
-                                );
-                              },
+                                    onForget: disabled
+                                        ? null
+                                        : () => edit(
+                                            () =>
+                                                forgetComputer(computer),
+                                          ),
+                                    onResume: disabled || !enabled
+                                        ? null
+                                        : () => edit(
+                                            () => perform(
+                                              'setComputerResumeAllowed',
+                                              {
+                                                'id': computer['id'],
+                                                'enabled':
+                                                    computer['resumeAllowed'] !=
+                                                    true,
+                                              },
+                                            ),
+                                          ),
+                                    onStart: disabled || !enabled
+                                        ? null
+                                        : () => edit(
+                                            () => perform(
+                                              'startDesktopService',
+                                              {'id': computer['id']},
+                                            ),
+                                          ),
+                                    onActions: disabled
+                                        ? null
+                                        : (value) => edit(
+                                            () => perform(
+                                              'setActionsEnabled',
+                                              {
+                                                'id': computer['id'],
+                                                'enabled': value,
+                                              },
+                                            ),
+                                          ),
+                                  ),
+                              ],
                             ),
                             if (filtered.isEmpty)
                               Padding(

@@ -38,3 +38,20 @@ test('phone directory refuses symlinks', t => {
   const link = join(dir, 'link.json'); symlinkSync(target, link);
   assert.throws(() => new PhoneDirectory(link));
 });
+
+test('the selected device persists across restarts, pause does not change it and deletion clears it', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'JVS-A-phones-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'phones.json');
+  const a = randomUUID(), b = randomUUID();
+  const book = new PhoneDirectory(path);
+  book.remember(a, 'A'); book.remember(b, 'B');
+  book.update(a, 'select'); book.update(a, 'disconnect');
+  assert.equal(new PhoneDirectory(path).preferredId, a);
+  book.update(b, 'select');
+  const loaded = new PhoneDirectory(path);
+  assert.equal(loaded.preferredId, b);
+  assert.equal(loaded.get(a)?.preferred, undefined);
+  loaded.update(b, 'delete');
+  assert.equal(new PhoneDirectory(path).preferredId, undefined);
+});

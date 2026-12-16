@@ -4,22 +4,16 @@
 
 让 AI 助手在你授权的手机应用里查看界面、截图、点击、滑动和输入。Android 支持 Windows 和 Mac，iPhone 和 iPad 测试需要 Mac 和 Xcode。
 
-[官方网站](https://xn--8ovp9s.xn--m8txu.com/phonebridge/) · [English website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.11.0/phonebridge-0.11.0-windows-setup.exe) · [下载 Mac 客户端](https://xn--8ovp9s.xn--m8txu.com/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.11.1/phonebridge-0.11.1-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
+[官方网站](https://jevonscode.github.io/phonebridge/) · [English website](https://jevonscode.github.io/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.12.0/phonebridge-0.12.0-windows-setup.exe) · [下载 Mac 客户端](https://jevonscode.github.io/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.11.1/phonebridge-0.11.1-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
 
-## 安卓版 0.11.1
+## 0.12.0 更新
 
-配对时点一次「确认连接」即可。等待电脑响应时，按钮会显示「正在连接…」。取消重新扫码，原来的配对请求仍然有效。手动输入的密钥有误时，提示只出现在配对页。
+- **多部安卓手机同时在线**。每部手机使用独立的中继房间。切换控制目标时，其他手机保持连接，已经发出的操作仍由原设备处理。
+- **部署中继或用邀请码加入**。在「设置 → 电脑网络 → 中继连接」点击「部署到 Cloudflare」，登录并授权后即可使用 `workers.dev` 地址，无需购买域名。新部署的中继支持生成 24 小时有效的邀请码，受邀者使用独立房间，创建者可撤销授权。[部署步骤和用量说明](docs/relay.md)
+- **扫码与设备列表**。配对码内容不变时保持静止，更新时平滑切换，限时码显示剩余进度。安卓设备卡片统一高度，区分局域网和中继，连接指示点来回闪动。
+- **连接条件**。默认使用局域网。实验性中继需要两端都能访问同一入口。[iPhone 和 iPad 测试](docs/iphone.md) 仍需 Mac、Xcode 和可达的设备。
 
-这次更新还修复了 USB 配对时确认窗口意外关闭的问题。已安装 0.11.0 的用户可以从「设置 → 关于 → 应用更新」直接升级，桌面端保持 0.11.0。
-
-## 0.11.0 更新
-
-- **跨网络连接**。Android 手机与电脑无法直连时，可以通过同一个[自建 WSS 中继](docs/relay.md)连接，支持 Wi-Fi 和移动数据。中继默认关闭，配对后不需要 USB 或 ADB。
-- **iPhone 和 iPad 测试（实验功能）**。在 Mac 上使用 Xcode 配对和开发签名，选择一个前台 App。默认只读，开启本次操作后可以点击、滑动和输入。中继可传输控制数据，Xcode 仍需能访问设备。[连接条件与操作步骤](docs/iphone.md)
-- **断线恢复**。Android 会在网络恢复时提前重试。iPhone 和 iPad 在测试仍运行时尝试重连，最长 45 秒。恢复连接后要重新获取控制权，先查看屏幕再继续。之前的点击不会自动重发。
-- **Mac 启动修复**。修复从系统隔离路径启动时反复提示安装、后台服务无法连接的问题。
-
-[桌面版 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.11.0) · [安卓版 0.11.1](https://github.com/JevonsCode/phonebridge/releases/tag/v0.11.1)。桌面和安卓可独立升级。使用加密中继时，两端均需 0.11.0 或更高版本。
+[桌面版 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.12.0) · [安卓版 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.12.0)
 
 PhoneBridge 提供手机执行工具，不内置大模型，也不承诺“完全控制手机”。无障碍权限需要机主在系统设置中亲自开启。微信功能基于可见界面，不读取私有聊天数据库。真机兼容性与验证范围见 [验证记录](docs/verification.md)。
 
@@ -137,7 +131,7 @@ App 默认跟随手机系统语言，也可在「设置 → 语言」选择中�
 
 打开「设置 → 关于」，App 会自动检查版本，也可以点击「检查更新」。有新版时点「下载更新」，APK 会在 App 内下载并打开安卓安装界面。首次安装时按系统提示允许 PhoneBridge 安装应用，再确认安装即可；覆盖升级会保留已有配对与授权，无需重新扫码。取消安装后可以在同一处点击「安装更新」重试。
 
-更新信息来自官网的 [`update.json`](https://xn--8ovp9s.xn--m8txu.com/phonebridge/update.json)，APK 来自本仓库的 GitHub Releases。下载完成后会核对文件大小、SHA-256、应用包名、版本和签名。预览版仅提供 ARM64 APK；同一签名才能覆盖升级，不要卸载旧版来绕过签名不一致。
+更新信息来自本仓库的 [`update.json`](https://raw.githubusercontent.com/JevonsCode/phonebridge/main/website/dist/update.json)，APK 来自本仓库的 GitHub Releases。下载完成后会核对文件大小、SHA-256、应用包名、版本和签名。预览版仅提供 ARM64 APK；同一签名才能覆盖升级，不要卸载旧版来绕过签名不一致。
 
 ### 源码方式：Windows 登录后自动启动
 
@@ -185,7 +179,9 @@ npm start -- --allow-lan --remember-pairing
 
 ## 自建 WebSocket 中继（实验性）
 
-当手机和电脑无法相互访问、但都能连到一个受信任的 HTTPS 站点时，可以在该站点下单独部署 [PhoneBridge 中继](docs/relay.md)。升级两端后，在桌面应用的「设置 → 电脑网络 → 自建中继」填写 `wss://relay.example/phonebridge`，将房间 ID 加入服务端允许列表，再用手机扫码。中继默认关闭，无需 ADB。每个房间支持一台手机，电脑应用需要保持运行。
+带有「部署到 Cloudflare」入口的桌面构建可用 Cloudflare 账号创建个人中继，自动配置 `workers.dev` 地址。也可以选择「使用邀请码」加入别人提供的中继，再用自己的手机扫码。[部署、邀请与撤销](docs/relay.md)
+
+当手机和电脑无法相互访问、但都能连到一个受信任的 HTTPS 站点时，可以在该站点下单独部署 [PhoneBridge 中继](docs/relay.md)。升级两端后，在桌面应用的「设置 → 电脑网络 → 自建中继」填写 `wss://relay.example/phonebridge`，将房间 ID 加入服务端允许列表，再用手机扫码。中继默认关闭，无需 ADB。电脑应用需要保持运行。每部手机使用一个独立房间，可同时在线。打开「连接 → 显示配对码」，点加号添加房间，逐个授权并扫码。在「手机设备」点选新任务的控制目标，进行中的任务仍绑定原手机。
 
 ## 接入 AI 客户端
 

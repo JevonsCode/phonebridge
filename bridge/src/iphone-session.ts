@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { acceptDevice } from './relay-session.js';
 import { openLocalHub, relayTlsOptions } from './relay-client.js';
-import type { RelayProfile } from './pairing.js';
+import { desktopHeaders, type RelayProfile } from './pairing.js';
 import { iosTextTimeoutMs, parseCommand, type Reply } from './protocol.js';
 import { validateScreenshot } from './screenshot.js';
 
@@ -247,7 +247,7 @@ async function openLink(opts: PhoneOptions, secret: string, port: number) {
             socket.send(channel.seal('M{"type":"stop"}'), () => socket.close(1000));
             setTimeout(() => socket.terminate(), 1000).unref();
           };
-          const local = (hub = openLocalHub(opts.endpoint, opts.token));
+          const local = (hub = openLocalHub(opts.endpoint, opts.token, !!opts.relay));
           local.on('error', () => end('hub'));
           local.on('close', (code) => end(code === 4003 || code === 4004 ? 'paused' : 'hub'));
           local.on('upgrade', (res) => {
@@ -322,7 +322,7 @@ async function openLink(opts: PhoneOptions, secret: string, port: number) {
         maxPayload: 6 * 1024 * 1024,
         handshakeTimeout: 8000,
         perMessageDeflate: false,
-        headers: { Authorization: 'Bearer ' + opts.relay.room },
+        headers: desktopHeaders(opts.relay),
       });
       await new Promise<void>((resolve, reject) => {
         link.on('error', () => reject(new Error('Relay unavailable.')));

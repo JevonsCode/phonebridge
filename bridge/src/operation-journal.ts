@@ -26,7 +26,7 @@ export const auditQuerySchema = historyQuerySchema.omit({ limit: true }).extend(
 type AuditQuery = z.input<typeof auditQuerySchema>;
 const recordSchema = z.object({
   version: z.literal(1), requestId: z.string().uuid(), time: z.string().datetime(),
-  method: z.enum(methods), params: z.record(z.union([z.string().max(200), z.number()])),
+  method: z.enum(methods), params: z.record(z.string(), z.union([z.string().max(200), z.number()])),
   status: z.enum(['started', 'completed', 'failed', 'uncertain']),
   outcome: z.enum(['unknown', 'device_reported_success', 'device_reported_error', 'not_dispatched']),
   durationMs: z.number().int().min(0).optional(), errorCode: z.string().max(64).optional(),
@@ -39,7 +39,7 @@ export type OperationHistory = { operations: OperationRecord[]; warning: string 
 const auditRowSchema = recordSchema.omit({ version: true, params: true, recordKind: true }).extend({
   startedAt: z.string().datetime().optional(),
   controlDurationMs: z.number().int().nonnegative().optional(),
-  auditParams: z.record(z.union([z.string(), z.number()])).optional(),
+  auditParams: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
 }).strip().transform(row => {
   const { auditParams, ...fields } = row;
   const safe = operationParams(row.method, auditParams ?? {});

@@ -4,7 +4,7 @@ import https from 'node:https';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
-import { BridgeError, commandTimeoutMs, parseCommand, validateToken, type Method, type Reply } from './protocol.js';
+import { hello2Schema, BridgeError, commandTimeoutMs, parseCommand, validateToken, type Method, type Reply } from './protocol.js';
 import { FileOperationJournal, auditQuerySchema, historyQuerySchema, journalErrorCode, operationParams, type OperationJournal, type OperationRecord } from './operation-journal.js';
 
 import { PhoneDirectory } from './phone-directory.js';
@@ -13,12 +13,11 @@ import { FileTransferSlot, fileMetadataSchema } from './file-transfer.js';
 type Options = { token: string; host?: string; port?: number; allowLan?: boolean; timeoutMs?: number; heartbeatIntervalMs?: number; tls?: { cert: Buffer; key: Buffer }; journal?: OperationJournal; publicEndpoint?: string; phoneDirectory?: PhoneDirectory; phoneDirectoryPath?: string };
 export type Routing = { deviceId?: string; controlId?: string; connectionId?: string };
 type DisconnectReason = 'SOCKET_CLOSED' | 'SOCKET_ABNORMAL_CLOSE' | 'SOCKET_ERROR' | 'HEARTBEAT_TIMEOUT' | 'COMMAND_TIMEOUT' | 'SEND_FAILED' | 'PROTOCOL_ERROR' | 'HUB_SHUTDOWN' | 'JOURNAL_UNAVAILABLE' | 'OWNER_DISCONNECTED' | 'OWNER_REMOVED';
-type Device = { id: string; name: string; protocol: number; capabilities: string[]; readOnly: boolean; controlling: boolean; controlOwnerName: string; waitingCount: number; connectionId: string; ws?: WebSocket; ready: boolean; heartbeat: Heartbeat; lastSeenAt: string; lastComputerEndpoint: string; lastDisconnectedAt?: string; lastDisconnectReason?: DisconnectReason; pending?: Pending; dispatching: boolean; managementPending: Map<string, Pending>; managementDispatching: number; controlEvents: Map<string, CachedControlEvent>; controlEventSequence: number; controlWaiters: Set<ControlWaiter>; eventTail: Promise<void>; eventWrites: number; files: FileTransferSlot };
+type Device = { viaRelay: boolean; id: string; name: string; protocol: number; capabilities: string[]; readOnly: boolean; controlling: boolean; controlOwnerName: string; waitingCount: number; connectionId: string; ws?: WebSocket; ready: boolean; heartbeat: Heartbeat; lastSeenAt: string; lastComputerEndpoint: string; lastDisconnectedAt?: string; lastDisconnectReason?: DisconnectReason; pending?: Pending; dispatching: boolean; managementPending: Map<string, Pending>; managementDispatching: number; controlEvents: Map<string, CachedControlEvent>; controlEventSequence: number; controlWaiters: Set<ControlWaiter>; eventTail: Promise<void>; eventWrites: number; files: FileTransferSlot };
 type Pending = { id: string; resolve: (reply: Reply) => void; reject: (error: BridgeError) => void; timer: NodeJS.Timeout };
 type ControlWaiter = { controlId: string; event: (event: ControlEvent) => void; reject: (error: BridgeError) => void };
-const responseSchema = z.object({ id: z.string().max(100), result: z.record(z.unknown()).optional(), error: z.object({ code: z.string().max(100), message: z.string().max(500), details: z.record(z.unknown()).optional() }).strict().optional() }).strict().refine(r => (r.result !== undefined) !== (r.error !== undefined));
+const responseSchema = z.object({ id: z.string().max(100), result: z.record(z.string(), z.unknown()).optional(), error: z.object({ code: z.string().max(100), message: z.string().max(500), details: z.record(z.string(), z.unknown()).optional() }).strict().optional() }).strict().refine(r => (r.result !== undefined) !== (r.error !== undefined));
 const helloSchema = z.object({ type: z.literal('hello'), protocol: z.literal(1), device: z.string().max(120).optional(), readOnly: z.boolean().optional() }).strict();
-const hello2Schema = z.object({ type: z.literal('hello'), protocol: z.literal(2), deviceId: z.string().uuid(), device: z.string().min(1).max(120), registrationId: z.string().uuid().optional(), readOnly: z.boolean(), capabilities: z.array(z.string().min(1).max(100)).max(100) }).strict();
 const statusSchema = z.object({ type: z.literal('status'), readOnly: z.boolean(), controlling: z.boolean(), controlOwnerName: z.string().max(80), waitingCount: z.number().int().min(0).max(64).default(0) }).strict();
 const controlStateFields = { state: z.enum(['queued', 'active', 'released', 'expired', 'cancelled']), position: z.number().int().min(1).max(64).optional(), ownerName: z.string().max(80).optional() } as const;
 const controlEventSchema = z.object({ type: z.literal('control_event'), controlId: z.string().uuid(), ...controlStateFields }).strict();
@@ -54,7 +53,7 @@ export class PhoneHub {
       if (req.url !== '/device' || req.headers.origin || !this.authorized(req)) {
         socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return;
       }
-      this.wss.handleUpgrade(req, socket, head, ws => this.attach(ws));
+      this.wss.handleUpgrade(req, socket, head, ws => this.attach(ws, req.headers['x-phonebridge-transport'] === 'relay'));
     });
   }
   private authorized(req: IncomingMessage): boolean {
@@ -79,11 +78,12 @@ export class PhoneHub {
         let size = 0; const chunks: Buffer[] = [];
         for await (const chunk of req) { const bytes = Buffer.from(chunk); size += bytes.length; if (size > 2048) throw new BridgeError('INVALID_PARAMS', 'Request too large.'); chunks.push(bytes); }
         const text = Buffer.concat(chunks).toString('utf8');
-        const parsed = z.object({ id: z.string().min(1).max(120), action: z.enum(['rename', 'disconnect', 'resume', 'delete']), name: z.string().max(80).optional() }).strict().safeParse(JSON.parse(text));
+        const parsed = z.object({ id: z.string().min(1).max(120), action: z.enum(['rename', 'disconnect', 'resume', 'delete', 'select']), name: z.string().max(80).optional() }).strict().safeParse(JSON.parse(text));
         if (!parsed.success) throw new BridgeError('INVALID_PARAMS', 'Invalid phone action.');
         const { id, action, name } = parsed.data;
         if (!this.phones.get(id) || this.phones.get(id)?.removed) throw new BridgeError('NO_DEVICE', 'The phone record no longer exists.', 404);
         if (action === 'rename' && (!name?.trim() || /[\x00-\x1f\x7f]/u.test(name))) throw new BridgeError('INVALID_PARAMS', 'Enter a phone name of up to 80 characters.');
+        if (action === 'select') this.selectDevice(id);
         this.phones.update(id, action, name);
         const device = this.devices.get(id);
         if (device?.ws && (action === 'disconnect' || action === 'delete')) {
@@ -232,7 +232,7 @@ export class PhoneHub {
   private listDevices() {
     return this.phones.list().map(p => {
       const d = this.devices.get(p.id);
-      return { id: p.id, name: p.alias ?? p.name, modelName: p.name, paused: p.paused,
+      return { id: p.id, name: p.alias ?? p.name, modelName: p.name, paused: p.paused, preferred: p.preferred, viaRelay: d?.viaRelay,
         connected: !!d && this.online(d), busy: !!d && (!!d.pending || d.dispatching || d.managementDispatching > 0),
         protocol: d?.protocol ?? 2, capabilities: d ? [...d.capabilities] : [], readOnly: d?.readOnly ?? false,
         controlling: d?.controlling ?? false, controlOwnerName: d?.controlOwnerName ?? '', waitingCount: d?.waitingCount ?? 0,
@@ -355,7 +355,7 @@ export class PhoneHub {
     device.lastDisconnectedAt = new Date().toISOString(); device.lastDisconnectReason = reason;
     device.ready = false;
   }
-  private attach(ws: WebSocket): void {
+  private attach(ws: WebSocket, viaRelay: boolean): void {
     let device: Device | undefined;
     const helloTimeout = setTimeout(() => ws.close(1008, 'Protocol handshake required'), 5000);
     ws.on('pong', () => { if (device?.ws === ws) { device.heartbeat.received(); device.lastSeenAt = new Date().toISOString(); } });
@@ -373,7 +373,7 @@ export class PhoneHub {
           if (existing && (existing.ws || existing.dispatching || existing.pending || existing.managementDispatching)) { ws.close(1008, 'Device already connected'); return; }
           const mode = this.phones.remember(id, hello.device ?? 'Phone', hello.protocol === 2 ? hello.registrationId : undefined);
           if (mode !== 'allowed') { clearTimeout(helloTimeout); ws.close(mode === 'removed' ? 4004 : 4003, mode === 'removed' ? 'Pair again to reconnect' : 'Paused by computer owner'); return; }
-          device = { id, name: hello.device ?? 'Phone', protocol: hello.protocol, capabilities: hello.protocol === 2 ? hello.capabilities : [], readOnly: hello.readOnly ?? false, controlling: false, controlOwnerName: '', waitingCount: 0, connectionId: randomUUID(), ws, ready: true, heartbeat: new Heartbeat(), lastSeenAt: new Date().toISOString(), lastComputerEndpoint: this.publicEndpoint(),
+          device = { viaRelay, id, name: hello.device ?? 'Phone', protocol: hello.protocol, capabilities: hello.protocol === 2 ? hello.capabilities : [], readOnly: hello.readOnly ?? false, controlling: false, controlOwnerName: '', waitingCount: 0, connectionId: randomUUID(), ws, ready: true, heartbeat: new Heartbeat(), lastSeenAt: new Date().toISOString(), lastComputerEndpoint: this.publicEndpoint(),
             ...(existing?.lastDisconnectedAt ? { lastDisconnectedAt: existing.lastDisconnectedAt, lastDisconnectReason: existing.lastDisconnectReason } : {}),
             dispatching: false, managementPending: new Map(), managementDispatching: 0, controlEvents: new Map(), controlEventSequence: 0, controlWaiters: new Set(), eventTail: Promise.resolve(), eventWrites: 0, files: new FileTransferSlot() };
           this.devices.set(id, device); clearTimeout(helloTimeout); return;
@@ -432,7 +432,7 @@ export class PhoneHub {
       throw error;
     };
     let device: Device;
-    try { device = this.selectDevice(routing.deviceId, routing.connectionId); }
+    try { device = this.selectDevice(routing.deviceId ?? this.phones.preferredId, routing.connectionId); }
     catch (error) { return notDispatched(error as BridgeError); }
     base.deviceId = device.id;
     base.connectionId = device.connectionId;

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { fileOfferSchema } from './file-transfer.js';
 
+export const hello2Schema = z.object({ type: z.literal('hello'), protocol: z.literal(2), deviceId: z.string().uuid(), device: z.string().min(1).max(120), registrationId: z.string().uuid().optional(), readOnly: z.boolean(), capabilities: z.array(z.string().min(1).max(100)).max(100) }).strict();
+
 // Use independent schema instances so the SDK publishes each coordinate inline.
 const coordinate = () => z.number().int().min(0).max(16384);
 export const selectorSchema = z.object({
@@ -44,7 +46,7 @@ export class BridgeError extends Error {
   constructor(public code: string, message: string, public status = 400, public details?: Record<string, unknown>) { super(message); }
 }
 export function parseCommand(value: unknown): { method: Method; params: Record<string, unknown>; deviceId?: string; controlId?: string; connectionId?: string } {
-  const outer = z.object({ method: z.string(), params: z.record(z.unknown()).default({}),
+  const outer = z.object({ method: z.string(), params: z.record(z.string(), z.unknown()).default({}),
     deviceId: z.string().min(1).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(), controlId: z.string().uuid().optional(),
     connectionId: z.string().uuid().optional(),
   }).strict().safeParse(value);

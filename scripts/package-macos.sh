@@ -9,11 +9,16 @@ arch="$(uname -m)"
 [ "$arch" != "x86_64" ] || arch="x64"
 output="$project/artifacts/macos"
 node_version="22.23.3"
+relay_url=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --version|--arch|--output)
+    --version|--arch|--output|--relay-url)
       [ "$#" -ge 2 ] || { printf 'Missing value for %s\n' "$1" >&2; exit 1; }
-      case "$1" in --version) version="$2";; --arch) arch="$2";; --output) output="$2";; esac
+      case "$1" in --version) version="$2";; --arch) arch="$2";; --output) output="$2";;
+        --relay-url)
+          [[ "$2" =~ ^wss://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[a-zA-Z0-9_-]{1,64})?/?$ ]] || { echo 'Expected a WSS relay URL without credentials or query.' >&2; exit 1; }
+          relay_url="$2";;
+      esac
       shift 2;;
     *) printf 'Unknown argument: %s\n' "$1" >&2; exit 1;;
   esac
@@ -64,7 +69,8 @@ if [ -z "${XCODE_XCCONFIG_FILE:-}" ]; then
   printf 'ARCHS = %s\nONLY_ACTIVE_ARCH = YES\n' "$expected_host" > "$work/native.xcconfig"
   export XCODE_XCCONFIG_FILE="$work/native.xcconfig"
 fi
-(cd "$project/desktop_app" && flutter build macos --release --build-name "$version")
+(cd "$project/desktop_app" && flutter build macos --release --build-name "$version" \
+  ${relay_url:+"--dart-define=PHONEBRIDGE_DEFAULT_RELAY_URL=$relay_url"})
 mkdir -p "$work/image"
 cp -R "$project/desktop_app/build/macos/Build/Products/Release/PhoneBridge.app" "$work/image/PhoneBridge.app"
 app="$work/image/PhoneBridge.app"
@@ -75,6 +81,9 @@ cp "$node_root/LICENSE" "$resources/runtime/LICENSE"
 cp -R "$project/bridge/dist" "$resources/bridge/dist"
 cp "$project/bridge/package.json" "$project/bridge/package-lock.json" "$resources/bridge/"
 (cd "$resources/bridge" && "$node" "$npm" ci --omit=dev --ignore-scripts)
+mkdir -p "$resources/cloudflare"
+cp "$project/cloudflare/"{deploy.mjs,worker.mjs,package.json,package-lock.json} "$resources/cloudflare/"
+(cd "$resources/cloudflare" && "$node" "$npm" ci --omit=dev --omit=optional --ignore-scripts --no-bin-links)
 for name in server.mjs network.mjs network-transaction.mjs configuration-lock.mjs launcher-maintenance.mjs dashboard.html dashboard.js mcp-bootstrap.mjs; do
   cp "$project/desktop/$name" "$resources/desktop/$name"
 done
@@ -101,6 +110,8 @@ const [, , path, version, arch, hash, source] = process.argv;
 fs.writeFileSync(path, JSON.stringify({product:'PhoneBridge',version,platform:`darwin-${arch}`,minimumMacOS:'13.0',nodeVersion:'22.23.3',nodeArchiveSHA256:hash,nodeSource:source,signing:'ad-hoc',notarized:false},null,2)+'\n');
 NODE
 chmod 755 "$resources/runtime/node" "$app/Contents/MacOS/PhoneBridge"
+# Strip Swift debug maps containing local build paths before signing.
+xcrun strip -S "$app/Contents/MacOS/PhoneBridge"
 codesign --force --sign - "$resources/runtime/node"
 codesign --force --deep --sign - "$app"
 codesign --verify --strict --verbose=2 "$app"

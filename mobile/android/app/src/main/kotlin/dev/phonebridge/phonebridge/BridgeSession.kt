@@ -68,7 +68,8 @@ object BridgeSession {
         val now = SystemClock.elapsedRealtime()
         if (presenceAttempts[id]?.let { now - it < 60000 } == true) return
         presenceAttempts[id] = now
-        val probe = RelayPresence.check(record.presenceKey) { socket -> main.post {
+        val origin = context?.getString(R.string.presence_origin)?.takeIf { it.isNotBlank() } ?: return
+        val probe = RelayPresence.check(record.presenceKey, origin) { socket -> main.post {
             val saved = entry(id)?.pairing
             if (presenceRequests[id] === socket && saved?.resumeAllowed == true && saved.presenceKey == record.presenceKey)
                 presenceVerified[id] = SystemClock.elapsedRealtime()

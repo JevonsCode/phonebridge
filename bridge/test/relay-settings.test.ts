@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RelaySettings } from '../src/relay-settings.js';
+import type { startRelay } from '../src/relay-client.js';
+
+test('legacy room stays live when adding, changing QR, rejecting the wrong phone and retiring a second room', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'JVS-A-room-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const file = join(home, 'relay.json');
+  await writeFile(file, JSON.stringify({ relayBaseUrl: 'wss://relay.example', generation: 'x'.repeat(32) }));
+  const started: Parameters<typeof startRelay>[] = [], stopped: string[] = [];
+  const create = () => new RelaySettings(file, 'h'.repeat(43), () => '', (...args) => {
+    started.push(args);
+    args[3]('waiting');
+    return () => { stopped.push(args[0].roomId); };
+  });
+  const dashboard = create();
+  await dashboard.load();
+  const a = started[0]!, idA = randomUUID(), idB = randomUUID();
+  assert.equal(a[4]!(idA), true);
+  a[3]('connected');
+  dashboard.manage({ action: 'add', name: 'B' });
+  const b = started[1]!;
+  assert.notEqual(a[0].roomId, b[0].roomId);
+  assert.notEqual(a[0].secret, b[0].secret);
+  assert.equal(b[4]!(idA), false);
+  assert.equal(b[4]!(idB), true);
+  assert.equal(a[4]!(idB), false);
+  if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assert.ok(!(await readFile(file, 'utf8')).includes(b[0].secret));
+  b[3]('unavailable');
+  dashboard.manage({ action: 'pair', roomId: a[0].roomId });
+  assert.deepEqual(dashboard.status.rooms.map(r => r.state), ['connected', 'unavailable']);
+  assert.equal(started.length, 2); assert.equal(stopped.length, 0);
+  dashboard.close();
+  const reloaded = create();
+  await reloaded.load();
+  assert.equal(started[2]![4]!(randomUUID()), false);
+  assert.equal(started[3]![4]!(idB), true);
+  reloaded.manage({ action: 'remove', roomId: b[0].roomId });
+  assert.deepEqual(stopped, [a[0].roomId, b[0].roomId, b[0].roomId]);
+  assert.equal(reloaded.status.rooms.length, 1);
+  reloaded.close();
+});

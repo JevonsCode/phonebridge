@@ -112,6 +112,7 @@ export async function createDashboard({ config, token, relayFile, iphoneFactory,
       requireLocalAddress(config.hostAddress);
       return `ws://${config.hostAddress}:${config.port}/device`;
     }) : undefined;
+  const cloud = relay ? (await import('../cloudflare/deploy.mjs')).cloudManager(relay, token) : undefined;
   const iphone = iphoneFactory?.(() => relay?.status);
   let authority = '';
   const server = http.createServer(async (req, res) => {
@@ -129,8 +130,10 @@ export async function createDashboard({ config, token, relayFile, iphoneFactory,
       if (req.method === 'GET' && req.url === `${base}/ping`) { send(200, { client: 'phonebridge-desktop', pid: process.pid, clientIdentity }); return; }
       if (req.method === 'GET' && req.url === `${base}/status`) {
         let current; try { current = await status(); } catch { current = { connected: false, unavailable: true }; }
-        const devices = Array.isArray(current.devices) ? current.devices.map(({ id, name, modelName, paused, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, waitingCount, transfer }) => ({ id, name, modelName, paused, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, ...(Number.isInteger(waitingCount) && waitingCount >= 0 && waitingCount <= 64 ? { waitingCount } : {}), ...(transfer ? { transfer: { name: transfer.name, state: transfer.state, size: transfer.size, mimeType: transfer.mimeType } } : {}) })) : [];
-        send(200, { connected: current.connected, devices, usb: await usbStatus(config, token), transfer: current.transfer, unavailable: !!current.unavailable, address: config.hostAddress, port: config.port, networks: networks().map(a => ({ name: a.name, address: a.address })), qr: await (relay?.qr() ?? qr()), relay: relay?.status, iphone: iphone?.status, mcpConfiguration:mcpConfiguration?.(), name: process.env.COMPUTERNAME ?? hostname(), error: startupError?.() }); return;
+        const devices = Array.isArray(current.devices) ? current.devices.map(({ id, name, modelName, paused, preferred, viaRelay, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, waitingCount, transfer }) => ({ id, name, modelName, paused, preferred, viaRelay, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, ...(Number.isInteger(waitingCount) && waitingCount >= 0 && waitingCount <= 64 ? { waitingCount } : {}), ...(transfer ? { transfer: { name: transfer.name, state: transfer.state, size: transfer.size, mimeType: transfer.mimeType } } : {}) })) : [];
+        const usb = await usbStatus(config, token);
+        const relayStatus = relay?.status;
+        send(200, { connected: current.connected, devices, usb, transfer: current.transfer, unavailable: !!current.unavailable, address: config.hostAddress, port: config.port, networks: networks().map(a => ({ name: a.name, address: a.address })), qr: await (relay?.qr() ?? qr()), relay: relayStatus, iphone: iphone?.status, mcpConfiguration:mcpConfiguration?.(), name: process.env.COMPUTERNAME ?? hostname(), error: startupError?.() }); return;
       }
       if (req.method === 'POST' && req.url === `${base}/operation-history`) {
         if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') {
@@ -222,12 +225,29 @@ export async function createDashboard({ config, token, relayFile, iphoneFactory,
         await iphone.command(body);
         send(200, { ok: true }); return;
       }
+      if (cloud && req.method === 'POST' && req.url === `${base}/relay-cloud`) {
+        let body = '';
+        for await (const chunk of req) {
+          body += chunk;
+          if (body.length > 1024) throw new Error('cloud-invalid');
+        }
+        if (iphone?.status.viaRelay && relay.status.state === 'off') throw new Error('cloud-active');
+        let input;
+        try { input = JSON.parse(body); } catch { throw new Error('cloud-invalid'); }
+        send(200, await cloud.command(input)); return;
+      }
       if (relay && req.method === 'POST' && req.url === `${base}/relay`) {
         let body = '';
         for await (const chunk of req) { body += chunk; if (body.length > 1024) throw new Error('Request too large'); }
-        let value;
-        try { value = JSON.parse(body).relayBaseUrl; } catch { throw new Error('Invalid relay settings.'); }
-        if (typeof value === 'string' && value.trim() && relay.status.state === 'connected' && (await status()).connected) {
+        if (cloud?.busy) throw new Error('cloud-active');
+        const request = JSON.parse(body);
+        if (request?.action) {
+          relay.manage(request);
+          send(200, { ok: true }); return;
+        }
+        const value = request?.relayBaseUrl;
+        if (typeof value === 'string' && value.trim() && value.trim() !== relay.status.baseUrl &&
+            relay.status.rooms.some(room => room.state === 'connected')) {
           throw new Error('Disconnect the relay phone before changing its connection.');
         }
         if (iphone?.status.viaRelay) throw new Error('Stop the iPhone session before changing relay settings.');
@@ -246,7 +266,7 @@ export async function createDashboard({ config, token, relayFile, iphoneFactory,
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   authority = `127.0.0.1:${server.address().port}`;
   await relay?.load();
-  return { url: `http://${authority}${base}`, secret, close: () => new Promise(resolve => { iphone?.close(); relay?.close(); server.close(resolve); server.closeAllConnections(); }) };
+  return { url: `http://${authority}${base}`, secret, close: () => new Promise(resolve => { cloud?.close(); iphone?.close(); relay?.close(); server.close(resolve); server.closeAllConnections(); }) };
 }
 function openBrowser(url) { spawn(process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process '${url}'`], { windowsHide: true, stdio: 'ignore' }).unref(); }
 export function nativeReady(args, url, fields = {}) {

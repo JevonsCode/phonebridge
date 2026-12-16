@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phonebridge/main.dart';
+import 'package:phonebridge/design.dart' show ConnectionIllustration;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -187,6 +188,40 @@ void main() {
     await tester.tap(find.byKey(const Key('pair-another-computer')));
     await tester.pumpAndSettle();
   }
+
+
+  testWidgets('device cards keep the same height for LAN, relay, long names, errors and details', (tester) async {
+    tester.view.physicalSize = const Size(393, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    entries.last.addAll({
+      'name': 'A very long name that previously caused another line',
+      'lastError': 'timeout', 'endpoint': 'wss://relay.example/bridge/device',
+    });
+    await open(tester);
+    final a = find.byKey(const Key('computer-card-first'));
+    final b = find.byKey(const Key('computer-card-second'));
+    expect(tester.getSize(a).height, tester.getSize(b).height);
+    expect(find.descendant(of: a, matching: find.text('局域网')), findsOneWidget);
+    expect(find.descendant(of: b, matching: find.text('中继')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('details-second')));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(a).height, tester.getSize(b).height);
+    expect(find.byKey(const Key('resume-second')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('connection signal goes out and back without jumping across', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Center(child: ConnectionIllustration(connected: true))));
+    final paint = find.descendant(of: find.byType(ConnectionIllustration), matching: find.byType(CustomPaint));
+    for (final dot in [0,1,2,1,0,1]) {
+      final dynamic painter = tester.widget<CustomPaint>(paint).painter;
+      expect(painter.dot, dot);
+      await tester.pump(const Duration(milliseconds:400));
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('control holder ranks above an online computer without changing selection', (tester) async {
     entries.first.addAll({'state': 'connected', 'connected': true});

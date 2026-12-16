@@ -179,6 +179,8 @@ test(
       0
     );
     await until(online);
+    const { devices } = await (await fetch(url + '/devices', { headers })).json();
+    assert.equal(devices[0].viaRelay, true);
     const command = once(phone, 'message');
     const rpc = fetch(url + '/rpc', {
       method: 'POST',

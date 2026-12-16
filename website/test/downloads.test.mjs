@@ -63,9 +63,11 @@ test('both Mac downloads are accessible when the browser withholds the chip', as
 
 test('iOS and iPadOS never suggest an Android or Mac installer', async () => {
   for (const nav of [{ platform: 'iPhone', userAgent: 'iPhone' }, { ...mac, maxTouchPoints: 5 }]) {
-    const { primary, note } = await visit(nav);
-    assert.equal(primary.href, '#downloads');
-    assert.match(note.textContent, /iOS/);
+    for (const html of [zh, en]) {
+      const { primary, note } = await visit(nav, html);
+      assert.equal(primary.href, 'https://github.com/JevonsCode/phonebridge/blob/main/docs/iphone.md');
+      assert.match(note.textContent, /Mac.*Xcode/);
+    }
   }
 });
 

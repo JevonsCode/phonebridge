@@ -265,3 +265,27 @@ test('legacy connections reject unsolicited v2 status messages', async t => {
   a.phone.send(JSON.stringify({ type: 'status', readOnly: true, controlling: false, controlOwnerName: '' }));
   assert.equal((await closed)[0], 1008);
 });
+
+test('desktop target switches only new tasks, never falls through when selected phone is offline', async t => {
+  const { AgentClient } = await import('../src/agent-client.js');
+  const s = await setup(t); const a = await s.connect(); const b = await s.connect();
+  const client = new AgentClient(new URL(s.url), s.headers.Authorization.slice(7), async () => undefined);
+  answer(a.phone, 'A'); answer(b.phone, 'B');
+  const select = async (id: string) => client.request('/device-management', { action: 'select', id });
+  await select(a.id);
+  const first = await client.acquire();
+  assert.equal(first.deviceId, a.id);
+  await select(b.id);
+  assert.equal((await s.rpc('state')).body.result.phone, 'B');
+  assert.equal((await client.resolve({taskHandle: first.taskHandle as string})).deviceId, a.id);
+  const second = await client.acquire();
+  assert.equal(second.deviceId, b.id);
+  assert.equal((await s.rpc('state', {}, {deviceId: a.id})).body.result.phone, 'A');
+  b.phone.close();
+  await s.poll(async () => (await s.devices()).some((d: any) => d.id === b.id && !d.connected));
+  assert.equal((await s.rpc('state')).body.error.code, 'NO_DEVICE');
+  await assert.rejects(client.acquire(), {code: 'NO_DEVICE'});
+  await assert.rejects(client.resolve({taskHandle: second.taskHandle as string}));
+  await select(a.id);
+  assert.equal((await s.rpc('state')).body.result.phone, 'A');
+});

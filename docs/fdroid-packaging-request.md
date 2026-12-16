@@ -10,7 +10,7 @@ Application ID: `dev.phonebridge.phonebridge`
 
 Source: https://github.com/JevonsCode/phonebridge
 
-Website: https://xn--8ovp9s.xn--m8txu.com/phonebridge/
+Website: https://jevonscode.github.io/phonebridge/
 
 License: MIT
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phonebridge_desktop/app.dart';
 import 'package:phonebridge_desktop/backend.dart';
+import 'package:phonebridge_desktop/relay_settings.dart';
 import 'backend_test.dart' show statusData;
 
 class _SettingsController extends DesktopController {
@@ -33,6 +34,58 @@ class _SettingsController extends DesktopController {
 }
 
 void main() {
+  roomTests();
+  testWidgets('a preset only fills the field and never overrides saved rooms', (
+    tester,
+  ) async {
+    final c = _SettingsController()..setRelay('');
+    addTearDown(c.dispose);
+    const base = 'wss://shared.example/phonebridge';
+    const own = 'wss://own.example/phonebridge';
+    Future<void> show(String preset) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RelaySettings(
+              controller: c,
+              status: c.status!,
+              t: (_, en) => en,
+              presetUrl: preset,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final field = find.byKey(const Key('relay-url'));
+    String value() => tester.widget<TextField>(field).controller!.text;
+    await show('');
+    expect(value(), isEmpty);
+    await show('ws://shared.example/phonebridge');
+    expect(value(), isEmpty);
+    await show('wss://shared.example/phonebridge?key=invalid');
+    expect(value(), isEmpty);
+    await show(base);
+    expect(value(), base);
+    expect(c.saved, isEmpty);
+    await tester.enterText(field, own);
+    await show(base);
+    expect(value(), own);
+    await tester.tap(find.byKey(const Key('relay-save')));
+    await show(base);
+    expect(c.saved, [own]);
+    expect(value(), own);
+    await tester.tap(find.byKey(const Key('relay-off')));
+    await show(base);
+    expect(c.saved, [own, '']);
+    expect(value(), base);
+    await tester.tap(find.byKey(const Key('relay-save')));
+    await show(base);
+    expect(c.saved, [own, '', base]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('edit relay prefix in Settings, show room ID and return to LAN', (
     tester,
   ) async {
@@ -75,4 +128,74 @@ void main() {
     expect(controller.saved, [url, '']);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _RoomController extends DesktopController {
+  @override
+  bool get ready => true;
+  final actions = <Map<String, dynamic>>[];
+  @override
+  Future<void> mutate(
+    String route, [
+    Map<String, dynamic> body = const {},
+  ]) async {
+    expect(route, 'relay');
+    actions.add(body);
+  }
+}
+
+void roomTests() {
+  testWidgets(
+    'change the pairing QR or add a room without changing the selected phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final first = 'a' * 64, second = 'b' * 64;
+      final c = _RoomController()
+        ..status = DesktopStatus({
+          ...statusData(),
+          'qr': 'data:image/png;base64,AA==',
+          'relay': {
+            'baseUrl': 'wss://relay.example/phonebridge',
+            'roomId': first,
+            'state': 'connected',
+            'pairingRoomId': second,
+            'rooms': [
+              {'roomId': first, 'state': 'connected', 'name': 'Phone A'},
+              {'roomId': second, 'state': 'waiting', 'name': 'Phone B'},
+            ],
+          },
+        });
+      addTearDown(c.dispose);
+      await tester.pumpWidget(PhoneBridgeApp(controller: c));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('show-pairing-qr')));
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting for phone'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('relay-picker-$second')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Phone A').last);
+      await tester.pumpAndSettle();
+      expect(c.actions.single, {'action': 'pair', 'roomId': first});
+      await tester.tap(find.byKey(const Key('relay-room-add')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('relay-room-name')),
+        'Phone B',
+      );
+      await tester.tap(find.byKey(const Key('relay-room-create')));
+      await tester.pumpAndSettle();
+      expect(c.actions.length, 1);
+      await tester.enterText(
+        find.byKey(const Key('relay-room-name')),
+        'Phone C',
+      );
+      await tester.tap(find.byKey(const Key('relay-room-create')));
+      await tester.pumpAndSettle();
+      expect(c.actions.last, {'action': 'add', 'name': 'Phone C'});
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

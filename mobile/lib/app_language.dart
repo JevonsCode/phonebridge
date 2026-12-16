@@ -158,6 +158,9 @@ const _errors = <String, String>{
 
 const _english = <String, String>{
   '设备': 'Devices',
+  '局域网': 'LAN',
+  '中继': 'Relay',
+  '中继需在电脑端启动': 'Start the relay on the computer',
   '全部设备': 'All devices',
   '在线设备': 'Online devices',
   '离线设备': 'Offline devices',

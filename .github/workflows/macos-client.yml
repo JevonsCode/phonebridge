@@ -8,6 +8,7 @@ on:
       - 'desktop_app/**'
       - 'assets/brand/**'
       - 'bridge/**'
+      - 'cloudflare/**'
       - 'scripts/package-macos.sh'
       - 'scripts/package-desktop.ps1'
       - 'scripts/test-desktop-client.ps1'
@@ -96,6 +97,8 @@ jobs:
           npm test
       - name: Test macOS lifecycle and private dashboard
         run: node --test desktop/test/macos.test.mjs
+      - name: Verify private relay on the local Workers runtime
+        run: cd cloudflare && npm ci --ignore-scripts && node --test relay.test.mjs
       - name: Test macOS upgrade policy
         run: node --test desktop/test/upgrade-policy.test.mjs
       - name: Test dashboard upgrade isolation

@@ -33,10 +33,12 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Legacy presence challenges are optional and separate from paired WSS sessions.
+        resValue("string", "presence_origin", "")
         // Test APK only; no fixture entry point is included in the production application.
         testInstrumentationRunner = providers.gradleProperty("phonebridgeTestRunner")
             .getOrElse("dev.phonebridge.phonebridge.SavedComputerFixtureInstrumentation")
-        resValue("string", "update_manifest_url", "https://xn--8ovp9s.xn--m8txu.com/phonebridge/update.json")
+        resValue("string", "update_manifest_url", "https://raw.githubusercontent.com/JevonsCode/phonebridge/main/website/dist/update.json")
     }
 
     signingConfigs {

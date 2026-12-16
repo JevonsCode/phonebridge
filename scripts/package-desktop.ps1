@@ -1,13 +1,17 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([ValidatePattern('^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$')][string]$Version='0.6.2', [string]$OutputDirectory, [string]$NodeVersion='22.23.3', [string]$FlutterBuildDirectory)
+param([ValidatePattern('^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$')][string]$Version='0.6.2', [string]$OutputDirectory, [string]$NodeVersion='22.23.3', [string]$FlutterBuildDirectory,
+  [ValidatePattern('^wss://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[a-zA-Z0-9_-]{1,64})?/?\z')][string]$RelayUrl)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $project = Split-Path $PSScriptRoot -Parent
+if ($RelayUrl -and $FlutterBuildDirectory) { throw 'Supply -RelayUrl when building Flutter, not with a prebuilt directory.' }
 if (-not $FlutterBuildDirectory) {
   Push-Location -LiteralPath (Join-Path $project 'desktop_app')
   try {
-    & flutter build windows --release --build-name $Version
+    $relayArgs = @()
+    if ($RelayUrl) { $relayArgs += "--dart-define=PHONEBRIDGE_DEFAULT_RELAY_URL=$RelayUrl" }
+    & flutter build windows --release --build-name $Version @relayArgs
     if ($LASTEXITCODE -ne 0) { throw 'Flutter Windows compilation failed.' }
   } finally { Pop-Location }
   $FlutterBuildDirectory=Join-Path $project 'desktop_app\build\windows\x64\runner\Release'
@@ -61,6 +65,13 @@ Copy-Item -LiteralPath (Join-Path $project 'bridge\dist') -Destination (Join-Pat
 Copy-Item -LiteralPath (Join-Path $project 'bridge\package.json'),(Join-Path $project 'bridge\package-lock.json') -Destination (Join-Path $stage 'bridge')
 Push-Location -LiteralPath (Join-Path $stage 'bridge')
 try { & $node $npm ci --omit=dev --ignore-scripts; if ($LASTEXITCODE -ne 0) { throw 'Production dependencies failed.' } } finally { Pop-Location }
+$cloudDir=Join-Path $stage 'cloudflare'
+[void](New-Item -ItemType Directory -Path $cloudDir)
+foreach ($file in @('deploy.mjs','worker.mjs','package.json','package-lock.json')) {
+  Copy-Item -LiteralPath (Join-Path $project "cloudflare\$file") -Destination $cloudDir
+}
+Push-Location -LiteralPath $cloudDir
+try { & $node $npm ci --omit=dev --omit=optional --ignore-scripts --no-bin-links; if ($LASTEXITCODE -ne 0) { throw 'Cloudflare tools installation failed.' } } finally { Pop-Location }
 Copy-Item -LiteralPath (Join-Path $project 'desktop') -Destination (Join-Path $stage 'desktop') -Recurse
 # Windows carries only its runtime sources; Mac code and protocol fixtures are development inputs.
 $stageRoot=[IO.Path]::GetFullPath($stage).TrimEnd([IO.Path]::DirectorySeparatorChar)

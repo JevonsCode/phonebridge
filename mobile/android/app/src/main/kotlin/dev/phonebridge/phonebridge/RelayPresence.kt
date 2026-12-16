@@ -20,18 +20,19 @@ object RelayPresence {
         init(SecretKeySpec(key.toByteArray(), "HmacSHA256"))
         hex(doFinal(value.toByteArray()))
     }
-    fun request(key: String): Request {
+    fun request(key: String, origin: String): Request {
+        require(origin.matches(Regex("wss://[A-Za-z0-9.-]+(:[0-9]{1,5})?")))
         require(key.matches(Regex("[A-Za-z0-9_-]{43}")))
         val phone = sign(key, "phone")
         val peer = hash(sign(key, "desktop"))
         val room = hash("PhoneBridge room v1\n$peer\n" + hash(phone))
-        return Request.Builder().url("wss://phonebridge-relay.xn--m8txu.com/v1/rooms/$room/phone")
+        return Request.Builder().url("$origin/v1/rooms/$room/phone")
             .header("Authorization", "Bearer $phone").header("X-PhoneBridge-Peer", peer).build()
     }
-    fun check(key: String, verified: (WebSocket) -> Unit): WebSocket {
+    fun check(key: String, origin: String, verified: (WebSocket) -> Unit): WebSocket {
         val nonce = hex(ByteArray(16).also(random::nextBytes))
         val expected = "proof $nonce " + sign(key, "online:$nonce")
-        return client.newWebSocket(request(key), object : WebSocketListener() {
+        return client.newWebSocket(request(key, origin), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("check $nonce") }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (MessageDigest.isEqual(text.toByteArray(), expected.toByteArray())) verified(webSocket)

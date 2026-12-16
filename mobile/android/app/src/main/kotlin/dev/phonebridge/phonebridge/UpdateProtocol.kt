@@ -168,7 +168,7 @@ internal class UpdateProtocol(val manifestUrl: String = OFFICIAL_MANIFEST,
     }
 
     companion object {
-        const val OFFICIAL_MANIFEST = "https://xn--8ovp9s.xn--m8txu.com/phonebridge/update.json"
+        const val OFFICIAL_MANIFEST = "https://raw.githubusercontent.com/JevonsCode/phonebridge/main/website/dist/update.json"
         const val MAX_MANIFEST = 32768
         const val MAX_APK = 512L * 1024 * 1024
         fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }

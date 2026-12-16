@@ -3,8 +3,19 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
 import { validateToken } from './protocol.js';
 
-/** No host or room is baked into a build. The Hub bearer never goes to the relay. */
-export function relayProfile(value: string, token: string, generation = '') {
+// The administrator credential never travels over the relay data channel.
+export function cloudKey(token: string, base: string, purpose: 'admin' | 'owner') {
+  if (!/^wss:\/\/pb-[0-9a-f]{20}\.[a-z0-9-]{1,63}\.workers\.dev\/phonebridge$/.test(base))
+    throw new Error('Invalid managed relay.');
+  return createHmac('sha256', token).update('PhoneBridge Cloud v1\n' + purpose + '\n' + base).digest('base64url');
+}
+
+export function desktopHeaders(profile: RelayProfile) {
+  return { Authorization: 'Bearer ' + profile.room,
+    ...(profile.owner ? { 'X-PhoneBridge-Owner': profile.owner } : {}) };
+}
+
+export function relayProfile(value: string, token: string, generation = '', cloudRole?: 'owner' | 'guest' | null) {
   const raw = value.trim();
   if (!raw) return;
   validateToken(token);
@@ -27,7 +38,7 @@ export function relayProfile(value: string, token: string, generation = '') {
   const secret = 'pbr1_' + createHmac('sha256', token).update('PhoneBridge relay v1\n' + base + '\n' + generation).digest('base64url');
   const room = createHmac('sha256', secret).update('room').digest('base64url');
   const roomId = createHash('sha256').update(room).digest('hex');
-  return { base, prefix, secret, room, roomId, device: base + '/device', desktop: base + '/desktop' };
+  return { ...(cloudRole === 'guest' ? { guest: true } : {}), ...(cloudRole === 'owner' ? { owner: cloudKey(token, base, 'owner') } : {}), base, prefix, secret, room, roomId, device: base + '/device', desktop: base + '/desktop' };
 }
 export type RelayProfile = NonNullable<ReturnType<typeof relayProfile>>;
 

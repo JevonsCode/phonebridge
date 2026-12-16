@@ -1,8 +1,8 @@
 # PhoneBridge website
 
-Public site: https://xn--8ovp9s.xn--m8txu.com/phonebridge/ (有点.意思.com).
+Public site: https://jevonscode.github.io/phonebridge/.
 
-The website is hosted on GitHub Pages. The account's existing custom domain applies to this project site; `https://jevonscode.github.io/phonebridge/` also leads there. `.github/workflows/pages.yml` deploys only `website/dist/` when that directory changes on `main`, or when the workflow is run manually.
+The website is hosted on GitHub Pages. `.github/workflows/pages.yml` deploys only `website/dist/` when that directory changes on `main`, or when the workflow is run manually.
 
 `dist/` contains the complete static website. No Node dependencies or build step are required. Serve that directory with any static web server. Assets use relative URLs so they work under the `/phonebridge/` project path.
 

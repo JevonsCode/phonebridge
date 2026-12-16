@@ -1,4 +1,4 @@
-const website = 'https://xn--8ovp9s.xn--m8txu.com/phonebridge/';
+const website = 'https://jevonscode.github.io/phonebridge/';
 
 export default {
   fetch(request) {

@@ -42,12 +42,12 @@ for (const method of Object.keys(schemas) as Method[]) {
 }
 
 server.registerTool('phone_list_devices', {
-  description: 'List phones known to this computer, including online/offline, protocol, capabilities and per-phone busy status. Does not read screens or acquire control. Choose a stable deviceId; never guess a phone when more than one is online.',
+  description: 'List phones known to this computer, including online/offline, protocol, capabilities and per-phone busy status. Does not read screens or acquire control. Use the requested deviceId or the desktop owner’s preferred phone. Never guess a phone when more than one is online.',
   inputSchema: {}, annotations: readOnly,
 }, async () => { try { const devices = await client.devices(); return text({ devices, ...(client.connectionDetails ? { details: client.connectionDetails } : {}) }); } catch (error) { return failure(error); } });
 
 server.registerTool('phone_acquire_control', {
-  description: 'Request a selected phone once for this workflow. Returns taskHandle and state active or queued. Reuse the handle for all workflow commands, clipboard and files; do not acquire per command because a control change invalidates old node/screenshot IDs. Local phone use takes priority and can return an active task to the queue. If queued, call phone_wait_for_control on the same handle until granted, then observe again. Older phones without queue support return CONTROL_BUSY. Release in finally. Active lease expires after 60 seconds without valid observations/actions; use phone_renew_control before an intended idle interval expires. Different phones can run in parallel. Never reuse an expired handle or replay uncertain actions.',
+  description: 'Request a selected phone once for this workflow. Omitting deviceId uses the desktop preference, even if that phone is offline. A later switch only affects new workflows. Returns taskHandle and state active or queued. Reuse the handle for all workflow commands, clipboard and files; do not acquire per command because a control change invalidates old node/screenshot IDs. Local phone use takes priority and can return an active task to the queue. If queued, call phone_wait_for_control on the same handle until granted, then observe again. Older phones without queue support return CONTROL_BUSY. Release in finally. Active lease expires after 60 seconds without valid observations/actions; use phone_renew_control before an intended idle interval expires. Different phones can run in parallel. Never reuse an expired handle or replay uncertain actions.',
   inputSchema: { deviceId: targetShape.deviceId },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
 }, async ({ deviceId }) => { try { return text(await client.acquire(deviceId)); } catch (error) { return failure(error); } });

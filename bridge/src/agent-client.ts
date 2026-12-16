@@ -15,7 +15,7 @@ export class AgentError extends Error {
   constructor(readonly code: string, message: string, readonly outcome = 'not_dispatched', readonly details?: Record<string, unknown>) { super(message); }
 }
 const deviceSchema = z.object({
-  id: z.string(), name: z.string().optional(), connected: z.boolean(),
+  preferred: z.boolean().optional(), id: z.string(), name: z.string().optional(), connected: z.boolean(),
   connectionId: z.string().optional(), protocol: z.number().optional(),
   capabilities: z.array(z.string()).default([]),
 }).passthrough();
@@ -86,7 +86,9 @@ export class AgentClient {
   }
 
   private async acquireTask(deviceId?: string): Promise<Record<string, unknown>> {
-    const devices = (await this.devices()).filter(d => d.connected);
+    const known = await this.devices();
+    deviceId ??= known.find(d => d.preferred)?.id;
+    const devices = known.filter(d => d.connected);
     if (this.closingRequested) throw new AgentError('CLIENT_CLOSED', 'The AI connection is closing.');
     const device = deviceId ? devices.find(d => d.id === deviceId) : devices.length === 1 ? devices[0] : undefined;
     if (!device) throw new AgentError(deviceId || !devices.length ? 'NO_DEVICE' : 'DEVICE_REQUIRED', deviceId ? 'The selected phone is offline or unknown.' : 'Select a phone from phone_list_devices.', 'not_dispatched', this.deviceDetails);
@@ -237,7 +239,9 @@ export async function observeCondition(client: AgentClient, condition: Condition
   // Pin the target before polling: a disconnected phone must never turn into the next phone online.
   let pinned = target;
   if (!target.taskHandle && !target.deviceId) {
-    const online = (await client.devices(timeoutMs === 0 ? undefined : Math.max(1, deadline - Date.now()))).filter(d => d.connected);
+    const known = await client.devices(timeoutMs === 0 ? undefined : Math.max(1, deadline - Date.now()));
+    const selected = known.find(d => d.preferred);
+    const online = known.filter(d => d.connected && (!selected || d.id === selected.id));
     if (online.length !== 1) throw new AgentError(online.length ? 'DEVICE_REQUIRED' : 'NO_DEVICE', 'Select a phone before observing a condition.');
     pinned = { deviceId: online[0]!.id, connectionId: online[0]!.connectionId };
   } else if (!target.taskHandle && !target.connectionId) {

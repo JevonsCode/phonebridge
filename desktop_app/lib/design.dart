@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 String tr(dynamic context, String value) => value;
@@ -183,7 +184,7 @@ class SettingsRow extends StatelessWidget {
   );
 }
 
-class ConnectionIllustration extends StatelessWidget {
+class ConnectionIllustration extends StatefulWidget {
   const ConnectionIllustration({
     required this.connected,
     required this.semanticLabel,
@@ -192,20 +193,67 @@ class ConnectionIllustration extends StatelessWidget {
   final bool connected;
   final String semanticLabel;
   @override
+  State<ConnectionIllustration> createState() => _ConnectionIllustrationState();
+}
+
+class _ConnectionIllustrationState extends State<ConnectionIllustration> {
+  Timer? pulse;
+  int phase = 0;
+  int get dot => const [0, 1, 2, 1][phase];
+  bool get connected => widget.connected;
+
+  void updatePulse() {
+    final animate =
+        connected &&
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (!animate) {
+      pulse?.cancel();
+      pulse = null;
+      phase = 0;
+    } else {
+      pulse ??= Timer.periodic(const Duration(milliseconds: 400), (_) {
+        setState(() => phase = (phase + 1) % 4);
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    updatePulse();
+  }
+
+  @override
+  void didUpdateWidget(ConnectionIllustration oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    updatePulse();
+  }
+
+  @override
+  void dispose() {
+    pulse?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Semantics(
-    label: semanticLabel,
+    label: widget.semanticLabel,
     child: ExcludeSemantics(
       child: SizedBox(
         height: 128,
         width: 280,
-        child: CustomPaint(painter: _ConnectionPainter(connected)),
+        child: RepaintBoundary(
+          child: CustomPaint(painter: _ConnectionPainter(connected, dot)),
+        ),
       ),
     ),
   );
 }
 
 class _ConnectionPainter extends CustomPainter {
-  const _ConnectionPainter(this.connected);
+  const _ConnectionPainter(this.connected, this.dot);
+  final int dot;
   final bool connected;
   @override
   void paint(Canvas c, Size s) {
@@ -258,11 +306,17 @@ class _ConnectionPainter extends CustomPainter {
     );
     c.drawLine(const Offset(218, 91), const Offset(218, 102), line);
     c.drawLine(const Offset(202, 103), const Offset(234, 103), line);
-    for (final x in [113.0, 131.0, 149.0]) {
+    for (var i = 0; i < 3; i++) {
+      final active = connected && dot == i;
       c.drawCircle(
-        Offset(x, 61),
-        3,
-        Paint()..color = connected ? blue : const Color(0xFFBBC3D0),
+        Offset(113.0 + 18 * i, 61),
+        active ? 4 : 3,
+        Paint()
+          ..color = active
+              ? blue
+              : connected
+              ? const Color(0xFF93B6E8)
+              : const Color(0xFFBBC3D0),
       );
     }
     if (connected) {
@@ -289,5 +343,5 @@ class _ConnectionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ConnectionPainter oldDelegate) =>
-      oldDelegate.connected != connected;
+      oldDelegate.connected != connected || oldDelegate.dot != dot;
 }

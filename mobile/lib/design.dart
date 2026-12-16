@@ -246,7 +246,8 @@ class ConnectionIllustration extends StatefulWidget {
 
 class _ConnectionIllustrationState extends State<ConnectionIllustration> {
   Timer? pulse;
-  int dot = 0;
+  int phase = 0;
+  int get dot => const [0, 1, 2, 1][phase];
   bool get connected => widget.connected;
 
   void updatePulse() {
@@ -257,10 +258,10 @@ class _ConnectionIllustrationState extends State<ConnectionIllustration> {
     if (!animate) {
       pulse?.cancel();
       pulse = null;
-      dot = 0;
+      phase = 0;
     } else {
       pulse ??= Timer.periodic(const Duration(milliseconds: 400), (_) {
-        setState(() => dot = (dot + 1) % 3);
+        setState(() => phase = (phase + 1) % 4);
       });
     }
   }

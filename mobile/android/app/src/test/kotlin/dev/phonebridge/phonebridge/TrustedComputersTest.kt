@@ -10,7 +10,9 @@ class TrustedComputersTest {
         val bound = original.copy(presenceKey = "q".repeat(43))
         val saved = TrustedComputers().remember(bound)
         assertEquals(bound, TrustedComputers.decode(saved.encode()).active!!.pairing)
-        val request = RelayPresence.request(bound.presenceKey)
+        assertThrows(IllegalArgumentException::class.java) { RelayPresence.request(bound.presenceKey, "") }
+        val request = RelayPresence.request(bound.presenceKey, "wss://relay.example")
+        assertEquals("relay.example", request.url.host)
         assertEquals("/v1/rooms/cd4dace729b9e96c4f9d4d295504d5296feafa39a1040498b945678578b3adf2/phone", request.url.encodedPath)
         assertFalse(request.headers.toString().contains(original.token))
     }

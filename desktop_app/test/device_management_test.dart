@@ -35,6 +35,42 @@ class PhoneManager extends DesktopController {
 }
 
 void main() {
+  testWidgets(
+    'relay and LAN can coexist and choosing a control target uses its device id',
+    (tester) async {
+      tester.view.physicalSize = const Size(860, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = PhoneManager()
+        ..status = DesktopStatus({
+          ...statusData(),
+          'devices': [
+            for (final id in ['one', 'two'])
+              {
+                'id': id,
+                'name': 'Phone $id',
+                'connected': true,
+                'busy': false,
+                'readOnly': false,
+                'preferred': id == 'one',
+                'viaRelay': id == 'two',
+              },
+          ],
+        });
+      addTearDown(c.dispose);
+      await tester.pumpWidget(PhoneBridgeApp(controller: c));
+      await tester.pumpAndSettle();
+      expect(find.text('LAN'), findsOneWidget);
+      expect(find.text('Relay'), findsOneWidget);
+      final target = find.byKey(const Key('select-phone-two'));
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      expect(c.actions.single, {'id': 'two', 'action': 'select'});
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final width in [440.0, 1120.0]) {
     testWidgets(
       'phone actions preserve the intended target and cancel keeps the list $width',

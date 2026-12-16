@@ -4,22 +4,16 @@
 
 PhoneBridge lets your AI assistant inspect a screen, take screenshots, tap, swipe and type in the apps you allow. Android works with Windows and Mac. Experimental iPhone and iPad testing requires a Mac with Xcode.
 
-[Official website](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/) · [Download for Android, Windows or Mac](https://xn--8ovp9s.xn--m8txu.com/phonebridge/en/#downloads) · [Report an issue](https://github.com/JevonsCode/phonebridge/issues)
+[Official website](https://jevonscode.github.io/phonebridge/en/) · [Download for Android, Windows or Mac](https://jevonscode.github.io/phonebridge/en/#downloads) · [Report an issue](https://github.com/JevonsCode/phonebridge/issues)
 
-## Android 0.11.1
+## What's new in 0.12.0
 
-Tap **Connect** once. The button shows **Connecting…** while the computer responds. Cancelling a new scan keeps the previous pairing request active. A mistyped key now shows a warning only on the pairing screen.
+- **Switch between Android phones.** Pair each phone in its own relay room. Switching the selected phone keeps the others online. Commands already sent stay with their original device.
+- **Host a relay or join by invitation.** Under **Settings → Computer network → Relay**, choose **Deploy to Cloudflare** and authorize your account. The app uses a `workers.dev` address. No domain purchase is required. An invitation is valid for 24 hours and gives the guest a separate room. The owner can revoke access. [Relay setup and usage limits](docs/relay.md)
+- **Pair more easily.** The QR code stays still until it changes. Timed codes show the time left. Android shows local and relay connections on equal-height cards.
+- **Use the connection you need.** Local connections remain the default. The experimental relay requires both devices to reach the same endpoint. [iPhone and iPad testing](docs/iphone.md) still requires a Mac, Xcode and a reachable device.
 
-This update also fixes a USB pairing window that could close before you confirmed the connection. To upgrade in place from 0.11.0, open **Settings → About** on Android and check for updates. The desktop app stays at 0.11.0.
-
-## What's new in 0.11.0
-
-- **Cross-network connections**. Android can connect over Wi-Fi or mobile data when both devices can reach the same [self-hosted WSS relay](docs/relay.md). Relay mode is off by default and requires no USB or ADB.
-- **iPhone and iPad testing (experimental)**. Use Xcode pairing, Developer Mode and development signing to test one foreground app. Sessions start read-only. Control messages can use a relay, but Xcode must still reach the device to start and maintain testing. [Setup guide in Chinese](docs/iphone.md)
-- **Connection recovery**. Android retries when connectivity returns. On iPhone and iPad, a running test can reconnect for up to 45 seconds. Reacquire control and check the screen before continuing. Pending actions are never replayed.
-- **Mac startup**. Fixed a connection failure when macOS launches an installed copy from a temporary isolated path.
-
-[Desktop 0.11.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.11.0) · [Android 0.11.1](https://github.com/JevonsCode/phonebridge/releases/tag/v0.11.1). The desktop and Android apps update separately. The encrypted relay requires 0.11.0 or later on both devices.
+[Desktop 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.12.0) · [Android 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.12.0)
 
 ## Install and pair
 
@@ -64,7 +58,9 @@ The debug APK is written to `mobile/build/app/outputs/flutter-apk/app-debug.apk`
 
 ## Self-hosted WebSocket relay (experimental)
 
-When the phone and computer can both reach a trusted HTTPS site, they can use an [optional relay](docs/relay.md) on a dedicated path. Update both clients. Open **Settings → Computer network → Self-hosted relay**, save `wss://relay.example/phonebridge`, allow the room ID on the relay server and scan the new QR code. This mode is off by default. Keep the desktop app running. Each room accepts one phone. Point the hostname at a TLS gateway, issue a trusted certificate for that hostname, and route the full prefix to the relay without redirects. Preserve the WebSocket upgrade and authorization headers. A DNS record alone does not forward individual paths.
+In desktop builds with **Deploy to Cloudflare**, sign in to deploy a private relay with a `workers.dev` address. Choose **Use invite code** to join an existing relay without a Cloudflare account. Pair your own phone with the QR on your own computer. [Setup and access management](docs/relay.md)
+
+When the phone and computer can both reach a trusted HTTPS site, they can use an [optional relay](docs/relay.md) on a dedicated path. Update both clients. Open **Settings → Computer network → Self-hosted relay**, save `wss://relay.example/phonebridge`, allow the room ID on the relay server and scan the new QR code. This mode is off by default. Keep the desktop app running. Each room accepts one phone. Open **Connection → Show pairing QR**, add a room per phone, allow each ID and scan the matching code. Select a phone under **Phones** for new tasks. Running tasks stay on their original device. Point the hostname at a TLS gateway, issue a trusted certificate for that hostname, and route the full prefix to the relay without redirects. Preserve the WebSocket upgrade and authorization headers. A DNS record alone does not forward individual paths.
 
 ## Privacy and compatibility
 

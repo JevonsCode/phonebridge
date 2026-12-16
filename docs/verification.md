@@ -2,6 +2,13 @@
 
 This document records evidence, not planned capabilities. Update it when tests finish. No private phone data, screenshots, tokens or serial numbers belong here.
 
+## Desktop and Android 0.12.0 (2026-12-16)
+
+- Desktop and Android Flutter analysis passed. All 79 desktop and 155 mobile widget and unit tests passed. Android native unit tests also passed.
+- Local runs covered separate relay rooms, switching control targets, QR transitions, card layout and invitation expiry and revocation. The bridge passed 177 tests, the desktop runtime 61 and the website and distribution scripts 73. The local Workers runtime passed 5 tests. These runs skipped 19 platform-specific or optional checks.
+- Cloudflare account operations used simulated API responses. No production account was provisioned. End-to-end setup on a live account remains unverified.
+- The ARM64 release APK has version code 4038 and the same signing certificate as 0.11.1. The project update manifest and APK are distributed through GitHub.
+
 ## Android 0.11.1 pairing (2026-12-15)
 
 - On an Android API 36 emulator, the signed ARM64 release upgraded from 0.11.0 (4036) to 0.11.1 (4037) with the same package name, signer and first install time. The Android permission list was unchanged.

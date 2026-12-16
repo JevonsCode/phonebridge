@@ -113,7 +113,9 @@ class DashboardApi {
   Duration deadline(String route) =>
       timeout ??
       Duration(
-        seconds: route == 'send-file'
+        seconds: route == 'relay-cloud'
+            ? 190
+            : route == 'send-file'
             ? 65
             : route == 'allow-lan'
             ? 90
@@ -135,6 +137,7 @@ class DashboardApi {
           'start',
           'network',
           'relay',
+          'relay-cloud',
           'iphone',
           'allow-lan',
           'send-file',
@@ -215,6 +218,8 @@ class DesktopDevice {
         (data['modelName'] != null && data['modelName'] is! String)) {
       throw const BackendFailure('response');
     }
+    preferred = data['preferred'] == true;
+    viaRelay = data['viaRelay'] == true;
     paused = data['paused'] == true;
     modelName = data['modelName'] as String?;
     connected = data['connected'];
@@ -250,7 +255,8 @@ class DesktopDevice {
   }
   late final String id, name;
   late final String? modelName;
-  late final bool paused;
+  late final bool paused, preferred, viaRelay;
+  bool get supportsFiles => !isIPhone && !viaRelay;
   late final bool connected, busy, readOnly, isIPhone;
   late final String? connectionId, controlOwnerName;
   late final bool controlling;
@@ -259,8 +265,14 @@ class DesktopDevice {
   String get displayName => name.isEmpty ? id : name;
 }
 
+class RelayRoom {
+  const RelayRoom(this.id, this.name, this.state, this.deviceId);
+  final String id, name, state;
+  final String? deviceId;
+}
+
 class DesktopStatus {
-  DesktopStatus(Map<String, dynamic> data) {
+  DesktopStatus(Map<String, dynamic> data, {DesktopStatus? previous}) {
     if (data['connected'] is! bool ||
         data['address'] is! String ||
         data['port'] is! int) {
@@ -305,9 +317,33 @@ class DesktopStatus {
         relay['state'] is String) {
       relayUrl = relay['baseUrl'] as String;
       relayState = relay['state'] as String;
+      if (relay['cloudRole'] is String) cloudRole = relay['cloudRole'];
       final id = relay['roomId'];
       if (id is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(id)) {
         relayRoomId = id;
+        if (relay['rooms'] is List) {
+          for (final room in relay['rooms'] as List) {
+            if (room is! Map ||
+                room['roomId'] is! String ||
+                !RegExp(r'^[0-9a-f]{64}$').hasMatch(room['roomId']) ||
+                room['state'] is! String) {
+              continue;
+            }
+            relayRooms.add(
+              RelayRoom(
+                room['roomId'],
+                room['name'] is String ? room['name'] : '',
+                room['state'],
+                room['deviceId'] is String ? room['deviceId'] : null,
+              ),
+            );
+          }
+        }
+        pairingRoom =
+            relayRooms
+                .where((r) => r.id == relay['pairingRoomId'])
+                .firstOrNull ??
+            relayRooms.firstOrNull;
       }
     }
     final rawQr = data['qr'];
@@ -315,7 +351,16 @@ class DesktopStatus {
         rawQr.startsWith('data:image/png;base64,') &&
         rawQr.length < 1400000) {
       try {
-        qr = base64Decode(rawQr.substring(22));
+        // Reuse the same image through status-only polls, scoped to this controller.
+        if (previous != null && rawQr == previous._encodedQr) {
+          _encodedQr = previous._encodedQr;
+          qr = previous.qr;
+        } else {
+          qr = base64Decode(rawQr.substring(22));
+          _encodedQr = rawQr;
+        }
+        if (data['qrIssuedAt'] is int) qrIssuedAt = data['qrIssuedAt'];
+        if (data['qrExpiresAt'] is int) qrExpiresAt = data['qrExpiresAt'];
       } catch (_) {
         qr = null;
       }
@@ -331,8 +376,12 @@ class DesktopStatus {
   late final Map<String, dynamic>? mcpConfiguration;
   late final UsbSummary usb;
   Map<String, dynamic>? iphone;
-  String? relayUrl, relayState, relayRoomId;
+  final relayRooms = <RelayRoom>[];
+  RelayRoom? pairingRoom;
+  String? relayUrl, relayState, relayRoomId, cloudRole;
+  String? _encodedQr;
   Uint8List? qr;
+  int? qrIssuedAt, qrExpiresAt;
 }
 
 /// USB quick connect state reported by the always-on service (adb + reverse tunnel).
@@ -543,7 +592,10 @@ class DesktopController extends ChangeNotifier {
     _polling = true;
     final generation = _generation;
     try {
-      final next = DesktopStatus(await _api!.request('status'));
+      final next = DesktopStatus(
+        await _api!.request('status'),
+        previous: status,
+      );
       if (!_disposed && generation == _generation) {
         status = next;
         _connectionFailure = null;
@@ -568,6 +620,29 @@ class DesktopController extends ChangeNotifier {
     final result = await api.request('operation-history', body: query);
     if (_disposed || api != _api) throw const BackendFailure('unavailable');
     return OperationHistoryPage(result);
+  }
+
+  Future<Map<String, dynamic>> relayCloud(
+    String action, [
+    Map<String, String> inputs = const {},
+  ]) async {
+    final api = _api;
+    if (_disposed || api == null || mutating) {
+      throw const BackendFailure('unavailable');
+    }
+    try {
+      final result = await api.request(
+        'relay-cloud',
+        body: {'action': action, ...inputs},
+      );
+      if (_disposed || api != _api) throw const BackendFailure('unavailable');
+      if (action == 'deploy' || action == 'join' || action == 'restore') {
+        await refresh();
+      }
+      return result;
+    } finally {
+      if (!_disposed) changed();
+    }
   }
 
   Future<void> mutate(
