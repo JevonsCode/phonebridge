@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "versionName": "0.11.1",
-  "versionCode": 4037,
-  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.11.1/phonebridge-0.11.1-arm64.apk",
-  "sha256": "e0395c22a77d0cd89a4757edd4a1546e7d1f8cdcdc0edf78c659351c413b35be",
-  "size": 39020484,
-  "notes": "Android 0.11.1 修复了配对成功后仍提示密钥不完整的问题。等待电脑响应时，确认按钮显示「正在连接…」，重复点击不会再次提交。取消重新扫码后，原来的连接会继续。手动输入的密钥有误时，提示只在配对页显示。\n\n修复了通过 USB 发起配对时确认页偶尔自动关闭的问题。连接仍需在手机上由你确认。\n\n已安装 0.11.0 的用户可以直接覆盖升级。桌面端保持 0.11.0，无需重新配对。"
+  "versionName": "0.12.0",
+  "versionCode": 4038,
+  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.12.0/phonebridge-0.12.0-arm64.apk",
+  "sha256": "d4cabb907725379862cc7663027c06fbc8b66db4e720d2d9dac679cd789d863b",
+  "size": 39021324,
+  "notes": "Android 0.12.0 在设备列表中区分局域网和中继连接，统一卡片高度，已连接时的三个指示点来回闪动。\n\n搭配桌面版 0.12.0，多部安卓手机可以分别扫码加入独立房间，同时在线。切换控制目标不会断开其他手机。电脑可以部署个人 Cloudflare 中继或使用邀请码加入，手机无需注册账号。两端均须能访问中继，使用移动网络会消耗流量。\n\n支持 Android 11 及以上 ARM64 设备，可从 0.11.1 直接覆盖升级。"
 }
