@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, writeFile, copyFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { windowsIdentity } from '../network.mjs';
 import { dashboardIdentity, dashboardStatePath, reusableDashboardUrl } from '../server.mjs';
@@ -55,6 +55,8 @@ test('reuse requires the same identity in both record and live ping, with exact 
 async function fixtureBundle(base, name) {
   const bundle = join(base, name);
   await mkdir(join(bundle, 'desktop'), { recursive: true });
+  await mkdir(join(bundle, 'cloudflare'));
+  await copyFile(join(root, 'cloudflare', 'deploy.mjs'), join(bundle, 'cloudflare', 'deploy.mjs'));
   await mkdir(join(bundle, 'bridge', 'dist'), { recursive: true });
   await mkdir(join(bundle, 'bridge', 'node_modules', 'qrcode', 'lib'), { recursive: true });
   for (const file of ['server.mjs', 'network.mjs', 'network-transaction.mjs', 'configuration-lock.mjs', 'launcher-maintenance.mjs', 'recover-client-claim.ps1']) await copyFile(join(root, 'desktop', file), join(bundle, 'desktop', file));
@@ -64,10 +66,22 @@ async function fixtureBundle(base, name) {
   // imports its settings at startup even before the owner has configured one.
   await writeFile(join(bundle, 'bridge', 'dist', 'relay-settings.js'),
     'export class RelaySettings { status={state:"off",baseUrl:""}; async load(){} qr(){} close(){} }');
-  await writeFile(join(bundle, 'bridge', 'dist', 'pairing.js'), 'export const pairingUri=()=>"test-pairing";');
+  await writeFile(join(bundle, 'bridge', 'dist', 'pairing.js'), 'export const pairingUri=()=>"test-pairing"; export const cloudKey=()=>{throw Error("Unexpected cloud request")};');
   await writeFile(join(bundle, 'bridge', 'node_modules', 'qrcode', 'lib', 'index.js'), 'export default {toDataURL:async()=>"data:image/png;base64,TEST"};');
   return bundle;
 }
+
+test('isolated upgrade bundles can start the dashboard with relay disabled', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'phonebridge-isolation-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const bundle = await fixtureBundle(temp, 'preview');
+  const { createDashboard } = await import(pathToFileURL(join(bundle, 'desktop', 'server.mjs')).href);
+  const dashboard = await createDashboard({
+    config: { hostAddress: '127.0.0.1', port: 8768 },
+    token: 'isolated-test-token', relayFile: join(temp, 'relay.json'),
+  });
+  await dashboard.close();
+});
 
 function launch(bundle, env, children) {
   const child = spawn(process.execPath, [join(bundle, 'desktop', 'server.mjs'), '--native-window'], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
