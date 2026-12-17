@@ -80,7 +80,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
       c.status?.qr != null &&
       !c.connectionFailed;
 
-  String get pairingNetworkHint => c.status?.relayUrl?.isNotEmpty == true
+  String get pairingNetworkHint => c.status?.relayActive == true
       ? t(
           '通过中继配对 · ${c.status!.relayUrl}。请保持电脑应用运行。',
           'Relay pairing · ${c.status!.relayUrl}. Keep the desktop app running.',
@@ -111,7 +111,8 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (c.status?.pairingRoom != null) ...[
+              if (c.status?.relayActive == true &&
+                  c.status?.pairingRoom != null) ...[
                 RoomPicker(controller: c, status: c.status!, t: t),
                 const SizedBox(height: 14),
               ],
@@ -134,7 +135,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
               const SizedBox(height: 10),
               Text(pairingNetworkHint),
               if (c.status?.connected == true &&
-                  c.status?.relayUrl?.isNotEmpty != true) ...[
+                  c.status?.relayActive != true) ...[
                 const SizedBox(height: 10),
                 Text(
                   t(
@@ -1146,7 +1147,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                         ? t('添加另一台手机', 'Add another phone')
                         : t('扫码连接这台电脑', 'Scan to connect'),
                   ),
-                  if (s?.pairingRoom != null) ...[
+                  if (s?.relayActive == true && s?.pairingRoom != null) ...[
                     const SizedBox(height: 14),
                     RoomPicker(controller: c, status: s!, t: t),
                   ],

@@ -71,7 +71,17 @@ foreach ($file in @('deploy.mjs','worker.mjs','package.json','package-lock.json'
   Copy-Item -LiteralPath (Join-Path $project "cloudflare\$file") -Destination $cloudDir
 }
 Push-Location -LiteralPath $cloudDir
-try { & $node $npm ci --omit=dev --omit=optional --ignore-scripts --no-bin-links; if ($LASTEXITCODE -ne 0) { throw 'Cloudflare tools installation failed.' } } finally { Pop-Location }
+try {
+  # Wrangler resolves native optional packages even for login.
+  & $node $npm ci --omit=dev --include=optional --ignore-scripts --no-bin-links
+  if ($LASTEXITCODE -ne 0) { throw 'Cloudflare tools installation failed.' }
+  $runtime = Join-Path $stage 'runtime\node.exe'
+  $cli = Join-Path $cloudDir 'node_modules\wrangler\wrangler-dist\cli.js'
+  & $runtime $cli login --help | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'Bundled Cloudflare login failed to start.' }
+  & $runtime $cli auth token --help | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'Bundled Cloudflare auth failed to start.' }
+} finally { Pop-Location }
 Copy-Item -LiteralPath (Join-Path $project 'desktop') -Destination (Join-Path $stage 'desktop') -Recurse
 # Windows carries only its runtime sources; Mac code and protocol fixtures are development inputs.
 $stageRoot=[IO.Path]::GetFullPath($stage).TrimEnd([IO.Path]::DirectorySeparatorChar)

@@ -64,6 +64,13 @@ export async function authorize(signal) {
     await run(['logout'], 8000).catch(() => {});
     await rm(dir, { force: true, recursive: true, maxRetries: 3 });
   };
+  // Loading Wrangler also resolves native dependencies before it can open OAuth.
+  try {
+    await run(['login', '--help'], 15000, signal);
+  } catch {
+    await rm(dir, { force: true, recursive: true, maxRetries: 3 });
+    fail(signal?.aborted ? 'cloud-login' : 'cloud-runtime');
+  }
   try {
     await run(
       ['login', '--browser=true', '--scopes', 'account:read', 'user:read', 'workers_scripts:write'],

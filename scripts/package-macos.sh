@@ -83,7 +83,7 @@ cp "$project/bridge/package.json" "$project/bridge/package-lock.json" "$resource
 (cd "$resources/bridge" && "$node" "$npm" ci --omit=dev --ignore-scripts)
 mkdir -p "$resources/cloudflare"
 cp "$project/cloudflare/"{deploy.mjs,worker.mjs,package.json,package-lock.json} "$resources/cloudflare/"
-(cd "$resources/cloudflare" && "$node" "$npm" ci --omit=dev --omit=optional --ignore-scripts --no-bin-links)
+(cd "$resources/cloudflare" && "$node" "$npm" ci --omit=dev --include=optional --ignore-scripts --no-bin-links)
 for name in server.mjs network.mjs network-transaction.mjs configuration-lock.mjs launcher-maintenance.mjs dashboard.html dashboard.js mcp-bootstrap.mjs; do
   cp "$project/desktop/$name" "$resources/desktop/$name"
 done
@@ -116,6 +116,14 @@ codesign --force --sign - "$resources/runtime/node"
 codesign --force --deep --sign - "$app"
 codesign --verify --strict --verbose=2 "$app"
 codesign --verify --strict "$resources/runtime/node"
+# Wrangler loads platform-specific optional packages before it even opens OAuth.
+(
+  cd "$work"
+  export WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true
+  cli="$resources/cloudflare/node_modules/wrangler/wrangler-dist/cli.js"
+  "$resources/runtime/node" "$cli" login --help >/dev/null
+  "$resources/runtime/node" "$cli" auth token --help >/dev/null
+)
 file "$app/Contents/MacOS/PhoneBridge" "$resources/runtime/node"
 
 # Headless commands exercise the actual signed, bundled native executable.

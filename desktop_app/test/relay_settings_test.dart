@@ -9,12 +9,26 @@ class _SettingsController extends DesktopController {
   @override
   bool get ready => true;
   final saved = <String>[];
+  final actions = <String>[];
   @override
   Future<void> mutate(
     String route, [
     Map<String, dynamic> body = const {},
   ]) async {
     expect(route, 'relay');
+    if (body['action'] case final String action) {
+      actions.add(action);
+      if (action == 'delete') {
+        expect(body['roomId'], status!.relayRoomId);
+        setRelay('');
+      } else {
+        setRelay(
+          status!.relayUrl!,
+          state: action == 'pause' ? 'paused' : 'waiting',
+        );
+      }
+      return;
+    }
     saved.add(body['relayBaseUrl'] as String);
     setRelay(saved.last);
   }
@@ -76,13 +90,29 @@ void main() {
     await show(base);
     expect(c.saved, [own]);
     expect(value(), own);
-    await tester.tap(find.byKey(const Key('relay-off')));
+    await tester.tap(find.byKey(const Key('relay-pause')));
     await show(base);
-    expect(c.saved, [own, '']);
+    expect(c.saved, [own]);
+    expect(find.text('Paused'), findsOneWidget);
+    expect(find.text(own), findsOneWidget);
+    expect(find.byKey(const Key('cloud-join')), findsNothing);
+    expect(c.status!.relayActive, isFalse);
+    await tester.tap(find.byKey(const Key('relay-resume')));
+    await show(base);
+    expect(value(), own);
+    expect(c.status!.relayActive, isTrue);
+    for (final confirm in [false, true]) {
+      await tester.tap(find.byKey(const Key('relay-delete')));
+      await tester.pumpAndSettle();
+      expect(c.actions, ['pause', 'resume']);
+      await tester.tap(find.text(confirm ? 'Confirm deletion' : 'Cancel'));
+      await show(base);
+    }
+    expect(c.actions, ['pause', 'resume', 'delete']);
     expect(value(), base);
     await tester.tap(find.byKey(const Key('relay-save')));
     await show(base);
-    expect(c.saved, [own, '', base]);
+    expect(c.saved, [own, base]);
     expect(tester.takeException(), isNull);
   });
 
@@ -121,11 +151,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(error.value), findsOneWidget);
     }
-    await tester.ensureVisible(find.byKey(const Key('relay-off')));
+    await tester.ensureVisible(find.byKey(const Key('relay-pause')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('relay-off')));
+    await tester.tap(find.byKey(const Key('relay-pause')));
     await tester.pumpAndSettle();
-    expect(controller.saved, [url, '']);
+    expect(controller.saved, [url]);
+    expect(controller.actions, ['pause']);
+    expect(find.byKey(const Key('relay-resume')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

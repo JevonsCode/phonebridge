@@ -111,6 +111,15 @@ test('account onboarding, real Worker and SQLite, two users, replay and immediat
   const guest = await setup('guest');
   await assert.rejects(guest.call('join', { code: code + '@localhost' }), /invite-invalid/);
   await guest.call('join', { code });
+  for (const user of [owner, guest]) {
+    const before = user.relay.status;
+    user.relay.manage({ action: 'pause' });
+    await assert.rejects(user.call('login'), /cloud-active/);
+    await assert.rejects(user.call('join', { code }), /cloud-active/);
+    user.relay.manage({ action: 'resume' });
+    assert.deepEqual(user.relay.status, before);
+    assert.deepEqual(user.profiles.at(-1), user.profiles[0]);
+  }
   const other = await setup('other');
   await assert.rejects(other.call('join', { code }), /invite-invalid/);
   assert.equal(other.relay.status.state, 'off');

@@ -69,6 +69,14 @@ test('two encrypted relay rooms share a hub, switch targets and recover independ
   await assert.rejects(state(next), {code:'CONTROL_EXPIRED'});
   assert.equal((await client.acquire()).deviceId, idB);
   assert.equal((await state(first)).phone, 'A');
+  rooms.manage({action:'pause'});
+  await until(async () => !(await client.devices()).some(d => d.connected));
+  rooms.manage({action:'resume'});
+  // Both phones reuse the pre-pause credentials, including the secondary room.
+  await Promise.all([connect(0,idA), connect(1,idB)]);
+  await assert.rejects(state(first), {code:'CONTROL_EXPIRED'});
+  await select(idA);
+  const reconnected = await client.acquire();
   rooms.manage({action:'remove', roomId:profiles[1]!.roomId});
-  assert.equal((await state(first)).phone, 'A');
+  assert.equal((await state(reconnected)).phone, 'A');
 });

@@ -75,25 +75,27 @@ class _RelaySettingsState extends State<RelaySettings> {
     saveAddress(text);
   }
 
+  Future<void> deleteRelay() async {
+    final primary = widget.status.relayRoomId;
+    if (primary == null) return;
+    final confirmed = await confirmRelayChange(
+      context,
+      widget.t,
+      widget.t(
+        '删除会清除这台电脑上的所有中继房间和配对，重新连接需要再次扫码。云端中继和邀请会保留。如需暂时断开，请使用「暂停中继」。',
+        'This removes all relay rooms and pairings from this computer. Pairing again requires a new scan. The hosted relay and invites stay active. To disconnect temporarily, pause instead.',
+      ),
+      deleting: true,
+    );
+    if (!mounted || !confirmed) return;
+    await widget.controller.mutate('relay', {
+      'action': 'delete',
+      'roomId': primary,
+    });
+  }
+
   Future<void> saveAddress(String value) async {
-    final role = widget.status.cloudRole;
-    if (value.isEmpty && role != null) {
-      if (!await confirmRelayChange(
-        context,
-        widget.t,
-        role == 'owner'
-            ? widget.t(
-                '关闭将清除本机配对，云端中继与邀请仍保留。请先记下中继地址，以便在这台电脑恢复管理。',
-                'Local pairings will be removed. The Worker and invites will stay active. Save the address to restore management on this computer.',
-              )
-            : widget.t(
-                '关闭会移除配对，请保留邀请码或向创建者索取新邀请。',
-                'Your pairing will be removed. Keep your code or request a new one.',
-              ),
-      )) {
-        return;
-      }
-    } else if (widget.status.relayState == 'off' &&
+    if (widget.status.relayState == 'off' &&
         RegExp(
           r'^wss://pb-[a-f0-9]{20}\.[a-z0-9-]{1,63}\.workers\.dev/phonebridge$',
         ).hasMatch(value)) {
@@ -114,14 +116,14 @@ class _RelaySettingsState extends State<RelaySettings> {
         }
       }
       return;
-    } else if (widget.status.relayRooms.length > 1 &&
+    } else if (widget.status.relayRoomId != null &&
         value != widget.status.relayUrl) {
       if (!await confirmRelayChange(
         context,
         widget.t,
         widget.t(
-          '这会关闭所有中继房间，原配对码将失效。',
-          'All rooms will close and their pairing codes will expire.',
+          '更换地址会删除本机所有中继房间和配对，需要重新扫码。',
+          'Changing the address removes all local relay rooms and requires pairing again.',
         ),
       )) {
         return;
@@ -139,6 +141,7 @@ class _RelaySettingsState extends State<RelaySettings> {
     final enabled = widget.controller.ready && !widget.controller.mutating;
     final role = widget.status.cloudRole;
     final off = widget.status.relayState == 'off';
+    final paused = widget.status.relayState == 'paused';
     final custom =
         !off &&
         role == null &&
@@ -166,7 +169,7 @@ class _RelaySettingsState extends State<RelaySettings> {
                 role: custom ? 'custom' : role,
                 t: t,
               ),
-            if (widget.status.relayRooms.isEmpty)
+            if (paused || widget.status.relayRooms.isEmpty)
               Text(state, style: const TextStyle(color: muted)),
           ],
         ),
@@ -176,6 +179,13 @@ class _RelaySettingsState extends State<RelaySettings> {
           Text(
             t('或手动配置自建中继', 'Or enter a self-hosted relay'),
             style: const TextStyle(color: muted),
+          )
+        else if (paused)
+          Text(
+            t(
+              '所有中继房间已暂停，原有配对已保留。启用后，已配对的手机无需重新扫码。',
+              'All rooms are paused. Your paired phones can reconnect without scanning again.',
+            ),
           )
         else if (role != null)
           Text(
@@ -197,7 +207,7 @@ class _RelaySettingsState extends State<RelaySettings> {
             ),
           ),
         const SizedBox(height: 14),
-        if (role != null)
+        if (role != null || paused)
           SelectableText(
             widget.status.relayUrl!,
             style: const TextStyle(color: muted),
@@ -226,7 +236,21 @@ class _RelaySettingsState extends State<RelaySettings> {
                   : null,
             ),
           ),
-        if (widget.status.pairingRoom != null) ...[
+        if (paused && widget.status.relayRooms.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            widget.status.relayRooms
+                .asMap()
+                .entries
+                .map(
+                  (entry) => entry.value.name.isNotEmpty
+                      ? entry.value.name
+                      : t('房间 ${entry.key + 1}', 'Room ${entry.key + 1}'),
+                )
+                .join(' · '),
+          ),
+        ],
+        if (!paused && widget.status.pairingRoom != null) ...[
           const SizedBox(height: 16),
           RoomPicker(
             controller: widget.controller,
@@ -240,7 +264,7 @@ class _RelaySettingsState extends State<RelaySettings> {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (role == null)
+            if (role == null && !paused)
               FilledButton.tonal(
                 key: const Key('relay-save'),
                 onPressed: enabled ? save : null,
@@ -250,7 +274,7 @@ class _RelaySettingsState extends State<RelaySettings> {
                       : t('保存中继', 'Save relay'),
                 ),
               ),
-            if (id != null && widget.status.pairingRoom == null)
+            if (!paused && id != null && widget.status.pairingRoom == null)
               TextButton.icon(
                 key: const Key('relay-copy-room'),
                 onPressed: () async {
@@ -264,12 +288,30 @@ class _RelaySettingsState extends State<RelaySettings> {
                 icon: const Icon(Icons.copy_rounded, size: 16),
                 label: Text(t('复制房间 ID', 'Copy room ID')),
               ),
-            if (widget.status.relayState != 'off')
-              TextButton(
-                key: const Key('relay-off'),
-                onPressed: enabled ? () => saveAddress('') : null,
-                child: Text(t('关闭中继', 'Disable relay')),
+            if (widget.status.relayRoomId != null) ...[
+              FilledButton.tonalIcon(
+                key: Key(paused ? 'relay-resume' : 'relay-pause'),
+                onPressed: enabled
+                    ? () => widget.controller.mutate('relay', {
+                        'action': paused ? 'resume' : 'pause',
+                      })
+                    : null,
+                icon: Icon(
+                  paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                ),
+                label: Text(
+                  paused ? t('启用中继', 'Enable relay') : t('暂停中继', 'Pause relay'),
+                ),
               ),
+              TextButton(
+                key: const Key('relay-delete'),
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                ),
+                onPressed: enabled ? deleteRelay : null,
+                child: Text(t('删除中继', 'Delete relay')),
+              ),
+            ],
           ],
         ),
       ],
@@ -284,6 +326,7 @@ String roomState(String? value, String Function(String, String) t) =>
         'Phone belongs to a different room',
       ),
       'storage' => t('无法保存手机绑定', 'Could not save phone binding'),
+      'paused' => t('已暂停', 'Paused'),
       'waiting' => t('等待手机连接', 'Waiting for phone'),
       'connecting' => t('正在连接', 'Connecting'),
       'connected' => t('已连接中继', 'Connected via relay'),
@@ -305,12 +348,17 @@ String roomState(String? value, String Function(String, String) t) =>
 Future<bool> confirmRelayChange(
   BuildContext context,
   String Function(String, String) t,
-  String message,
-) async =>
+  String message, {
+  bool deleting = false,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(t('更改中继', 'Change relay')),
+        title: Text(
+          deleting
+              ? t('删除本机中继？', 'Delete local relay?')
+              : t('更改中继', 'Change relay'),
+        ),
         content: Text(message),
         actions: [
           TextButton(
@@ -319,7 +367,14 @@ Future<bool> confirmRelayChange(
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: Text(t('继续', 'Continue')),
+            style: deleting
+                ? FilledButton.styleFrom(
+                    backgroundColor: Theme.of(dialog).colorScheme.error,
+                  )
+                : null,
+            child: Text(
+              deleting ? t('确认删除', 'Confirm deletion') : t('继续', 'Continue'),
+            ),
           ),
         ],
       ),

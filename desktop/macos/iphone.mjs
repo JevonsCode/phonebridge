@@ -116,7 +116,7 @@ export class IPhoneManager {
   }
   profile() {
     const value = this.relay?.();
-    return value?.baseUrl && value.roomId
+    return value?.baseUrl && value.state !== 'paused' && value.roomId
       ? relayProfile(value.baseUrl, this.token, 'iphone-' + value.roomId, value.cloudRole)
       : undefined;
   }

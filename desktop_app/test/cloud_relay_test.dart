@@ -7,6 +7,7 @@ import 'backend_test.dart' show statusData;
 
 class CloudController extends DesktopController {
   final calls = <String>[];
+  bool runtimeMissing = false;
   bool multiple = false;
   bool denied = false;
   bool created = false;
@@ -38,6 +39,9 @@ class CloudController extends DesktopController {
     calls.add(action);
     switch (action) {
       case 'login':
+        if (runtimeMissing) {
+          throw const BackendFailure('request', 'cloud-runtime');
+        }
         return {
           'accounts': [
             {'id': 'one', 'name': 'First account'},
@@ -94,6 +98,18 @@ void main() {
     expect(c.calls, isEmpty);
     return c;
   }
+
+  testWidgets('broken CLI does not ask the user to repeat OAuth', (
+    tester,
+  ) async {
+    final c = await pump(tester);
+    c.runtimeMissing = true;
+    await tester.tap(find.byKey(const Key('cloud-deploy')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('bundled Cloudflare tool'), findsOneWidget);
+    expect(find.textContaining('Authorize in your browser'), findsNothing);
+    expect(c.calls, ['login']);
+  });
 
   testWidgets(
     'single account deploys after consent and owner can issue and revoke',
@@ -187,7 +203,7 @@ void main() {
       expect(c.status!.cloudRole, 'guest');
       expect(find.byKey(const Key('cloud-invites')), findsNothing);
       expect(find.byKey(const Key('relay-room-add')), findsNothing);
-      expect(find.byKey(const Key('relay-off')), findsOneWidget);
+      expect(find.byKey(const Key('relay-pause')), findsOneWidget);
     },
   );
 }

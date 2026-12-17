@@ -379,6 +379,8 @@ class DesktopStatus {
   final relayRooms = <RelayRoom>[];
   RelayRoom? pairingRoom;
   String? relayUrl, relayState, relayRoomId, cloudRole;
+  bool get relayActive =>
+      relayState != 'paused' && relayUrl?.isNotEmpty == true;
   String? _encodedQr;
   Uint8List? qr;
   int? qrIssuedAt, qrExpiresAt;

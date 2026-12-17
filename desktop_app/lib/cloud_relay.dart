@@ -27,6 +27,10 @@ class _CloudRelayState extends State<CloudRelay> {
     final t = widget.t;
     final detail = failure is BackendFailure ? failure.detail : null;
     return switch (detail) {
+      'cloud-runtime' => t(
+        '内置 Cloudflare 工具无法启动，请安装最新版桌面端后重试。',
+        'The bundled Cloudflare tool could not start. Reinstall the latest desktop app.',
+      ),
       'cloud-login' => t(
         '未完成 Cloudflare 登录。请在浏览器中授权后重试。',
         'Cloudflare sign-in did not finish. Authorize in your browser and retry.',
@@ -43,7 +47,10 @@ class _CloudRelayState extends State<CloudRelay> {
         '部署未完成。请检查 Cloudflare 账号是否已验证并启用 Workers。',
         'Deployment incomplete. Check email verification and Workers access.',
       ),
-      'cloud-active' => t('请先关闭现有中继。', 'Disable the existing relay first.'),
+      'cloud-active' => t(
+        '这台电脑已配置中继，无法重复部署。',
+        'This desktop already has a relay.',
+      ),
       'invite-invalid' => t(
         '邀请码无效、已过期或已被使用。',
         'This invite is invalid, expired or already used.',

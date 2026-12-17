@@ -242,6 +242,8 @@ export async function createDashboard({ config, token, relayFile, iphoneFactory,
         if (cloud?.busy) throw new Error('cloud-active');
         const request = JSON.parse(body);
         if (request?.action) {
+          if (iphone?.status.viaRelay && ['pause','delete'].includes(request.action))
+            throw new Error('Stop the iPhone session before changing relay settings.');
           relay.manage(request);
           send(200, { ok: true }); return;
         }

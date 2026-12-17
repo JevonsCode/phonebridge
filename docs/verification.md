@@ -2,6 +2,11 @@
 
 This document records evidence, not planned capabilities. Update it when tests finish. No private phone data, screenshots, tokens or serial numbers belong here.
 
+## Desktop 0.12.3 (2026-12-17)
+
+- Paused and re-enabled a two-room relay in the macOS app. The settings file matched its original contents byte for byte. Two simulated phones reconnected using their original credentials. The physical phones were offline during the test.
+- Tested restart while paused, local deletion, stale control sessions and owner and guest roles. The bundled macOS ARM64 runtime generated an OAuth URL with the requested scopes. Deployment tests used a mocked account API and a local Worker with SQLite.
+
 ## Desktop and Android 0.12.2 (2026-12-17)
 
 - Tested a separate guest path on a live Cloudflare custom hostname with a temporary desktop and simulated phone. Verified invite redemption, bidirectional WebSocket handshakes, online status and revocation. Both guest sockets closed. The original live connection ID stayed unchanged and the two-room configuration remained byte-identical. No guest phone UI was used.

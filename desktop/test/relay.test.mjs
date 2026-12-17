@@ -57,6 +57,17 @@ test('settings use a private relay profile and QR without rewriting LAN or discl
   assert.equal((await status()).relay.roomId, s.relay.roomId);
   assert.equal(await set(''), 200);
   assert.equal((await status()).qr, 'LAN');
+  assert.equal((await status()).relay.state, 'paused');
+  const action = async body => (await fetch(dash.url + '/relay', {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { Origin: new URL(dash.url).origin, 'X-PhoneBridge-CSRF': dash.secret, 'Content-Type': 'application/json' },
+  })).status;
+  assert.equal(await action({action:'resume'}), 200);
+  assert.equal((await status()).qr, s.qr);
+  assert.equal(await action({action:'pause'}), 200);
+  assert.equal((await status()).qr, 'LAN');
+  assert.equal(await action({action:'delete',roomId:s.relay.roomId}), 200);
+  assert.equal((await status()).relay.state, 'off');
   assert.equal(await set(base), 200);
   assert.notEqual((await status()).relay.roomId, s.relay.roomId);
 });
