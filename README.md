@@ -4,7 +4,7 @@
 
 让 AI 助手在你授权的手机应用里查看界面、截图、点击、滑动和输入。Android 支持 Windows 和 Mac，iPhone 和 iPad 测试需要 Mac 和 Xcode。
 
-[官方网站](https://jevonscode.github.io/phonebridge/) · [English website](https://jevonscode.github.io/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.12.0/phonebridge-0.12.0-windows-setup.exe) · [下载 Mac 客户端](https://jevonscode.github.io/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.12.0/phonebridge-0.12.0-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
+[官方网站](https://jevonscode.github.io/phonebridge/) · [English website](https://jevonscode.github.io/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.12.0/phonebridge-0.12.0-windows-setup.exe) · [下载 Mac 客户端](https://jevonscode.github.io/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.12.1/phonebridge-0.12.1-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
 
 ## 安卓版 0.12.1 更新
 
@@ -83,11 +83,11 @@ AI 应先申请控制，等待获准后将返回的任务句柄传给观察、�
 
 ### 手机扫码下载
 
-用手机浏览器扫码，下载 **PhoneBridge <!-- android-qr-version -->0.12.0<!-- /android-qr-version -->**（Android 11+ · ARM64）。
+用手机浏览器扫码，下载 **PhoneBridge <!-- android-qr-version -->0.12.1<!-- /android-qr-version -->**（Android 11+ · ARM64）。
 
-<a href="https://github.com/JevonsCode/phonebridge/releases/download/v0.12.0/phonebridge-0.12.0-arm64.apk"><img src="website/dist/android-download-qr.png" width="240" height="240" alt="PhoneBridge 安卓 APK 下载二维码"></a>
+<a href="https://github.com/JevonsCode/phonebridge/releases/download/v0.12.1/phonebridge-0.12.1-arm64.apk"><img src="website/dist/android-download-qr.png" width="240" height="240" alt="PhoneBridge 安卓 APK 下载二维码"></a>
 
-[手机上直接下载 APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.12.0/phonebridge-0.12.0-arm64.apk) · 安装后，再用 App 的「扫一扫」扫描电脑上的配对码。
+[手机上直接下载 APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.12.1/phonebridge-0.12.1-arm64.apk) · 安装后，再用 App 的「扫一扫」扫描电脑上的配对码。
 
 ## 快速开始：配对一次，自动连接
 

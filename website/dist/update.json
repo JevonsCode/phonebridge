@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "versionName": "0.12.0",
-  "versionCode": 4038,
-  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.12.0/phonebridge-0.12.0-arm64.apk",
-  "sha256": "d4cabb907725379862cc7663027c06fbc8b66db4e720d2d9dac679cd789d863b",
+  "versionName": "0.12.1",
+  "versionCode": 4039,
+  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.12.1/phonebridge-0.12.1-arm64.apk",
+  "sha256": "0e3cfebc741b770f9518455675c06f2943dfe650276794c2bb9ced416f2f8e20",
   "size": 39021324,
-  "notes": "Android 0.12.0 在设备列表中区分局域网和中继连接，统一卡片高度，已连接时的三个指示点来回闪动。\n\n搭配桌面版 0.12.0，多部安卓手机可以分别扫码加入独立房间，同时在线。切换控制目标不会断开其他手机。电脑可以部署个人 Cloudflare 中继或使用邀请码加入，手机无需注册账号。两端均须能访问中继，使用移动网络会消耗流量。\n\n支持 Android 11 及以上 ARM64 设备，可从 0.11.1 直接覆盖升级。"
+  "notes": "修复手机放着没动，页面轮播、自动滚动或文字刷新却让控制反复暂停的问题。远程手势被系统取消时，任务会收到失败提示，不再仅凭取消事件判定有人操作手机。\n\n检测到本机触屏后，任务仍会暂停。约 10 秒内没有新的触摸后，原任务优先恢复并重新查看界面。部分系统只能识别按下，长按或阅读时如需持续独占手机，请点「禁止所有设备控制」。\n\n安卓 11 及以上 ARM64 设备可从 0.12.0 直接覆盖升级。桌面版保持 0.12.0，无需同步更新。"
 }
