@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "versionName": "0.12.1",
-  "versionCode": 4039,
-  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.12.1/phonebridge-0.12.1-arm64.apk",
-  "sha256": "0e3cfebc741b770f9518455675c06f2943dfe650276794c2bb9ced416f2f8e20",
+  "versionName": "0.12.2",
+  "versionCode": 4040,
+  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.12.2/phonebridge-0.12.2-arm64.apk",
+  "sha256": "24b083fdea0d58ec535edd375cf72e57f8ee067af4da40ad7e180a26bd46ac39",
   "size": 39021324,
-  "notes": "修复手机放着没动，页面轮播、自动滚动或文字刷新却让控制反复暂停的问题。远程手势被系统取消时，任务会收到失败提示，不再仅凭取消事件判定有人操作手机。\n\n检测到本机触屏后，任务仍会暂停。约 10 秒内没有新的触摸后，原任务优先恢复并重新查看界面。部分系统只能识别按下，长按或阅读时如需持续独占手机，请点「禁止所有设备控制」。\n\n安卓 11 及以上 ARM64 设备可从 0.12.0 直接覆盖升级。桌面版保持 0.12.0，无需同步更新。"
+  "notes": "修复每次打开设置时，多个开关先显示默认状态再自动滑动的问题。设置页现在等待读取保存值，手动切换仍保留动画。\n\n支持 Android 11 及以上 ARM64 设备，可直接覆盖升级。搭配桌面版 0.12.2，受邀者可以用自己的手机扫描自己电脑的配对码，使用独立访客房间。"
 }
