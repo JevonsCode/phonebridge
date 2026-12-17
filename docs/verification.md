@@ -2,6 +2,11 @@
 
 This document records evidence, not planned capabilities. Update it when tests finish. No private phone data, screenshots, tokens or serial numbers belong here.
 
+## Desktop and Android 0.12.2 (2026-12-17)
+
+- Tested a separate guest path on a live Cloudflare custom hostname with a temporary desktop and simulated phone. Verified invite redemption, bidirectional WebSocket handshakes, online status and revocation. Both guest sockets closed. The original live connection ID stayed unchanged and the two-room configuration remained byte-identical. No guest phone UI was used.
+- Tested the Android settings page with delayed preference reads and repeated entry. Switches first render at their saved values. The regression test detected three provisional switches before the fix.
+
 ## Android 0.12.1 (2026-12-17)
 
 - 265 Android unit tests and 155 Flutter tests passed. Flutter analysis reported no issues. Regression coverage includes repeated view updates, remote gesture feedback, local touches and resuming with a fresh observation.

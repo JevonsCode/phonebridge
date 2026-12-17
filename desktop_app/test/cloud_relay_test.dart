@@ -19,7 +19,7 @@ class CloudController extends DesktopController {
         'baseUrl': role == null ? '' : 'wss://relay.example/phonebridge',
         'state': role == null ? 'off' : 'waiting',
         if (role != null) ...{
-          'cloudRole': role,
+          if (role != 'manual') 'cloudRole': role,
           'roomId': 'a' * 64,
           'rooms': [
             {'roomId': 'a' * 64, 'state': 'waiting'},
@@ -120,6 +120,42 @@ void main() {
       expect(find.text('PB1.test-code'), findsNothing);
     },
   );
+  testWidgets(
+    'manual relay manages invites without redeploying or switching rooms',
+    (tester) async {
+      final c = await pump(tester);
+      c.show('manual');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('cloud-deploy')), findsNothing);
+      expect(c.calls, isEmpty);
+      await tester.tap(find.byKey(const Key('cloud-invites')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('cloud-new-code')));
+      await tester.pumpAndSettle();
+      expect(c.calls, ['list', 'invite', 'list']);
+      expect(c.status!.cloudRole, isNull);
+      expect(c.status!.relayRoomId, 'a' * 64);
+      expect(find.text('PB1.test-code'), findsOneWidget);
+    },
+  );
+  testWidgets('custom invite shows the destination before redemption', (
+    tester,
+  ) async {
+    final c = await pump(tester);
+    await tester.tap(find.byKey(const Key('cloud-join')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('cloud-code')),
+      'PB2.relay.example.${'a' * 43}',
+    );
+    await tester.tap(find.byKey(const Key('cloud-join-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('trust this host.'), findsOneWidget);
+    expect(c.calls, isEmpty);
+    await tester.tap(find.text('Trust and join'));
+    await tester.pumpAndSettle();
+    expect(c.calls, ['join']);
+  });
   testWidgets('multiple accounts require selection', (tester) async {
     final c = await pump(tester);
     c.multiple = true;

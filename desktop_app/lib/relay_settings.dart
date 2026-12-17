@@ -139,6 +139,12 @@ class _RelaySettingsState extends State<RelaySettings> {
     final enabled = widget.controller.ready && !widget.controller.mutating;
     final role = widget.status.cloudRole;
     final off = widget.status.relayState == 'off';
+    final custom =
+        !off &&
+        role == null &&
+        RegExp(
+          r'^wss://[a-z0-9.-]+\.[a-z]{2,63}/phonebridge$',
+        ).hasMatch(widget.status.relayUrl ?? '');
     final state = roomState(widget.status.relayState, t);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -154,8 +160,12 @@ class _RelaySettingsState extends State<RelaySettings> {
                   : t('自建中继', 'Self-hosted relay'),
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            if (role == 'owner')
-              CloudRelay(controller: widget.controller, role: role, t: t),
+            if (role == 'owner' || custom)
+              CloudRelay(
+                controller: widget.controller,
+                role: custom ? 'custom' : role,
+                t: t,
+              ),
             if (widget.status.relayRooms.isEmpty)
               Text(state, style: const TextStyle(color: muted)),
           ],

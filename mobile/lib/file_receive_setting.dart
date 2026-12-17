@@ -102,7 +102,8 @@ class _FileReceiveSettingState extends State<FileReceiveSetting> {
   @override
   Widget build(BuildContext context) => ProtectedControl(
     name: 'auto-receive',
-    child: SwitchListTile(
+    child: preferenceTile(
+      loading: _loading && !_known,
       key: const Key('auto-receive-files'),
       contentPadding: const EdgeInsets.fromLTRB(20, 8, 16, 8),
       value: _enabled,

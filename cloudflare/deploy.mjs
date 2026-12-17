@@ -10,6 +10,23 @@ import { cloudKey } from '../bridge/dist/pairing.js';
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const random = () => randomBytes(10).toString('hex');
 const endpoint = (host) => 'wss://' + host + '.workers.dev/phonebridge';
+// A path-specific Worker keeps the existing relay and all pairing HMACs untouched.
+// This capability is scoped to guests, never to the paired phones or the local Hub.
+const publicHost = (host) =>
+  host.length <= 253 &&
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host) &&
+  !/\.(local|localhost|internal|lan|home|onion|arpa)$/.test(host);
+const guestBase = (host) => 'wss://' + host + '/phonebridge-guests';
+export function guestAdmin(token, base) {
+  const host = /^wss:\/\/([^/]+)\/phonebridge$/.exec(base)?.[1];
+  if (!host || !publicHost(host)) fail('cloud-custom');
+  const address = guestBase(host);
+  const auth = createHmac('sha256', token)
+    .update('PhoneBridge guest admin v2\n' + address)
+    .digest('base64url');
+  return { address, host, auth };
+}
+
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('./node_modules/wrangler/wrangler-dist/cli.js', import.meta.url));
 
@@ -177,7 +194,9 @@ export function cloudManager(relay, token, { fetcher = fetch, login = authorize 
         session = await login(pending.signal);
         const data = await api(fetcher, session.token, '/accounts?per_page=50');
         if (closed || !Array.isArray(data) || !data.length) fail('cloud-account');
-        session.accounts = data.filter((a) => /^[a-f0-9]{32}$/.test(a.id)).map(({ id, name }) => ({ id, name }));
+        session.accounts = data
+          .filter((a) => /^[a-f0-9]{32}$/.test(a.id))
+          .map(({ id, name }) => ({ id, name }));
         if (!session.accounts.length) fail('cloud-account');
         timer = setTimeout(clear, 180000);
         timer.unref();
@@ -202,15 +221,18 @@ export function cloudManager(relay, token, { fetcher = fetch, login = authorize 
     }
     if (action === 'join') {
       const parts =
-        typeof code === 'string' && /^PB1\.(pb-[0-9a-f]{20}\.[a-z0-9-]{1,63})\.([\w-]{43})$/.exec(code.trim());
-      if (!parts) fail('invite-invalid');
-      const base = endpoint(parts[1]);
+        typeof code === 'string' &&
+        /^PB1\.(pb-[0-9a-f]{20}\.[a-z0-9-]{1,63})\.([\w-]{43})$/.exec(code.trim());
+      const custom = typeof code === 'string' && /^PB2\.([a-z0-9.-]{3,253})\.([\w-]{43})$/.exec(code.trim());
+      if (!parts && (!custom || !publicHost(custom[1]))) fail('invite-invalid');
+      const base = parts ? endpoint(parts[1]) : guestBase(custom[1]);
+      const secret = (parts || custom)[2];
       const seed = createHmac('sha256', token)
-        .update('PhoneBridge invite v1\n' + parts[2])
+        .update('PhoneBridge invite v1\n' + secret)
         .digest('base64url')
         .slice(0, 32);
       const room = relay.prepareCloud(base, 'guest', seed);
-      await request(fetcher, base, 'redeem', parts[2], room.id);
+      await request(fetcher, base, 'redeem', secret, room.id);
       room.install();
       return { base };
     }
@@ -220,18 +242,30 @@ export function cloudManager(relay, token, { fetcher = fetch, login = authorize 
       relay.prepareCloud(address, 'owner').install();
       return {};
     }
-    if (cloudRole !== 'owner') fail('cloud-owner');
-    const auth = cloudKey(token, baseUrl, 'admin');
+    if (cloudRole === 'guest' || !baseUrl || state === 'off') fail('cloud-owner');
+    const custom = cloudRole !== 'owner' ? guestAdmin(token, baseUrl) : null;
+    const managementBase = custom?.address ?? baseUrl;
+    const auth = custom?.auth ?? cloudKey(token, baseUrl, 'admin');
+    const manage = async (id) => {
+      try {
+        return await request(fetcher, managementBase, action, auth, id);
+      } catch (e) {
+        if (custom && e.message === 'cloud-unavailable') fail('cloud-custom');
+        throw e;
+      }
+    };
     if (action === 'invite') {
       const key = randomBytes(32).toString('base64url');
-      await request(fetcher, baseUrl, action, auth, hash(key));
+      await manage(hash(key));
       return {
         id: hash(key),
-        code: 'PB1.' + new URL(baseUrl).hostname.slice(0, -'.workers.dev'.length) + '.' + key,
+        code: custom
+          ? 'PB2.' + custom.host + '.' + key
+          : 'PB1.' + new URL(baseUrl).hostname.slice(0, -'.workers.dev'.length) + '.' + key,
       };
     }
     if (action === 'list' || (action === 'revoke' && typeof id === 'string' && /^[a-f0-9]{64}$/.test(id))) {
-      return request(fetcher, baseUrl, action, auth, id);
+      return manage(id);
     }
     fail('cloud-invalid');
   }

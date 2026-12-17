@@ -90,7 +90,13 @@ test('account onboarding, real Worker and SQLite, two users, replay and immediat
       manager.close();
       relay.close();
     });
-    return { relay, profiles, file, token, call: (action, body = {}) => manager.command({ action, ...body }) };
+    return {
+      relay,
+      profiles,
+      file,
+      token,
+      call: (action, body = {}) => manager.command({ action, ...body }),
+    };
   };
   const owner = await setup('owner');
   assert.equal((await owner.call('login')).accounts.length, 1);
@@ -246,7 +252,7 @@ test('an existing private relay blocks accidental deploy and redemption before n
   manager.close();
 });
 
-test('unused code expires at 24 hours and already redeemed rooms remain independent', async t => {
+test('unused code expires at 24 hours and already redeemed rooms remain independent', async (t) => {
   const { DatabaseSync } = await import('node:sqlite');
   const { Relay } = await import('./worker.mjs');
   const db = new DatabaseSync(':memory:');
@@ -275,5 +281,100 @@ test('unused code expires at 24 hours and already redeemed rooms remain independ
   assert.equal(call('redeem', 'original', 'active').status, 200);
   assert.equal(call('redeem', 'different', 'active').status, 403);
   const { invites } = await call('list', '').json();
-  assert.deepEqual(invites.map(item => item.id), ['active']);
+  assert.deepEqual(
+    invites.map((item) => item.id),
+    ['active']
+  );
+});
+
+test('custom guest route issues isolated invites without touching either existing room', async (t) => {
+  const { guestAdmin } = await import('./deploy.mjs');
+  const { createHash } = await import('node:crypto');
+  const dir = await mkdtemp(join(tmpdir(), 'phonebridge-guest-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const token = key();
+  const base = 'wss://relay.example/phonebridge';
+  const { auth, host, address } = guestAdmin(token, base);
+  const url = address.replace('wss:', 'https:');
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      host: '127.0.0.1',
+      port: 0,
+      workers: [
+        {
+          name: 'test-guest',
+          modules: true,
+          compatibilityDate: '2026-04-07',
+          script: await readFile(new URL('./worker.mjs', import.meta.url), 'utf8'),
+          bindings: { GUEST_HOST: host, ADMIN_HASH: createHash('sha256').update(auth).digest('hex') },
+          durableObjects: { ROOMS: { className: 'Relay', useSQLite: true } },
+          ratelimits: { LIMIT: { namespace_id: '2', simple: { limit: 60, period: 60 } } },
+        },
+      ],
+    })
+  );
+  t.after(() => mf.dispose());
+  const fetcher = async (target, options) => {
+    assert.ok(target.startsWith(url + '/'));
+    return mf.dispatchFetch(target, options);
+  };
+  const connections = [];
+  function setup(name, secret = key()) {
+    const settings = new RelaySettings(
+      join(dir, name),
+      secret,
+      () => '',
+      (profile) => {
+        connections.push(profile);
+        return () => connections.splice(connections.indexOf(profile), 1);
+      }
+    );
+    const manager = cloudManager(settings, secret, { fetcher });
+    t.after(() => {
+      manager.close();
+      settings.close();
+    });
+    return { settings, call: (action, inputs = {}) => manager.command({ action, ...inputs }) };
+  }
+  const owner = setup('owner', token);
+  await owner.settings.change(base);
+  owner.settings.manage({ action: 'add', name: 'two' });
+  const previous = await readFile(join(dir, 'owner'));
+  const originals = connections.slice();
+  assert.equal(originals.length, 2);
+  assert.equal((await mf.dispatchFetch('https://relay.example/phonebridge/health')).status, 404);
+  assert.equal((await mf.dispatchFetch('https://other.example/phonebridge-guests/health')).status, 404);
+  const stranger = setup('other');
+  await stranger.settings.change(base);
+  await assert.rejects(stranger.call('list'), /cloud-owner/);
+  const guest = setup('guest');
+  for (const target of [
+    '127.0.0.1',
+    'localhost',
+    'x.local',
+    'user@host.example',
+    'host.example/path',
+    'relay.example:123',
+  ]) {
+    await assert.rejects(guest.call('join', { code: 'PB2.' + target + '.' + key() }), /invite-invalid/);
+  }
+  const { code, id } = await owner.call('invite');
+  assert.ok(code.startsWith('PB2.relay.example.'));
+  await guest.call('join', { code });
+  assert.equal(guest.settings.status.baseUrl, address);
+  await assert.rejects(setup('replay').call('join', { code }), /invite-invalid/);
+  await assert.rejects(guest.call('invite'), /cloud-owner/);
+  const ws = (profile) =>
+    mf.dispatchFetch(url + '/desktop', { headers: { Upgrade: 'websocket', ...desktopHeaders(profile) } });
+  assert.equal((await ws(originals[0])).status, 401);
+  const profile = connections.at(-1);
+  const response = await ws(profile);
+  assert.equal(response.status, 101);
+  response.webSocket.accept();
+  assert.equal((await owner.call('list')).invites[0].used, true);
+  await owner.call('revoke', { id });
+  assert.equal((await ws(profile)).status, 401);
+  assert.deepEqual((await owner.call('list')).invites, []);
+  assert.deepEqual(await readFile(join(dir, 'owner')), previous);
+  assert.ok(originals.every((p, i) => connections[i] === p));
 });

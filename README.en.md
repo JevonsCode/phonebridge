@@ -6,6 +6,10 @@ PhoneBridge lets your AI assistant inspect a screen, take screenshots, tap, swip
 
 [Official website](https://jevonscode.github.io/phonebridge/en/) · [Download for Android, Windows or Mac](https://jevonscode.github.io/phonebridge/en/#downloads) · [Report an issue](https://github.com/JevonsCode/phonebridge/issues)
 
+## What's new in 0.12.2
+
+Desktop supports [guest invitations](docs/relay.md) on a dedicated path on an existing relay host. Guests pair their own devices. Existing rooms stay paired. Android settings now show switches with their saved values on first display.
+
 ## Android 0.12.1
 
 Carousels, automatic scrolling and text updates no longer keep pausing control. Update the Android app only. Desktop stays at 0.12.0.
@@ -17,7 +21,7 @@ Carousels, automatic scrolling and text updates no longer keep pausing control. 
 - **Pair more easily.** The QR code stays still until it changes. Timed codes show the time left. Android shows local and relay connections on equal-height cards.
 - **Use the connection you need.** Local connections remain the default. The experimental relay requires both devices to reach the same endpoint. [iPhone and iPad testing](docs/iphone.md) still requires a Mac, Xcode and a reachable device.
 
-[Desktop 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.12.0) · [Android 0.12.1](https://github.com/JevonsCode/phonebridge/releases/tag/v0.12.1)
+[Desktop 0.12.2](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.12.2) · [Android 0.12.2](https://github.com/JevonsCode/phonebridge/releases/tag/v0.12.2)
 
 ## Install and pair
 

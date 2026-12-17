@@ -13,7 +13,11 @@ const ttl = 86400000;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const route = /^\/phonebridge\/(health|desktop|device|invite|redeem|list|revoke)$/.exec(url.pathname)?.[1];
+    // A guest-only deployment must never accept the original rooms or owner sockets.
+    const guests = env.GUEST_HOST !== undefined;
+    if (guests && (url.host !== env.GUEST_HOST || !url.pathname.startsWith('/phonebridge-guests/'))) return fail(404);
+    const path = guests ? url.pathname.replace('/phonebridge-guests/', '/phonebridge/') : url.pathname;
+    const route = /^\/phonebridge\/(health|desktop|device|invite|redeem|list|revoke)$/.exec(path)?.[1];
     const h = request.headers;
     if (!route || url.search || !['https:', 'wss:'].includes(url.protocol) || h.has('Origin')) return fail(404);
     if (route === 'health' && ['GET', 'HEAD'].includes(request.method)) return json({ ok: true });
@@ -30,7 +34,7 @@ export default {
       )
         return fail(400);
       const proof = h.get('X-PhoneBridge-Owner') || '';
-      const owner = route === 'desktop' && key.test(proof) && (await hash(proof)) === env.OWNER_HASH;
+      const owner = !guests && route === 'desktop' && key.test(proof) && (await hash(proof)) === env.OWNER_HASH;
       return room.fetch('https://internal/' + route, {
         headers: { Upgrade: 'websocket', room: id, owner: owner ? '1' : '0' },
       });

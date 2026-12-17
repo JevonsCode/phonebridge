@@ -48,6 +48,10 @@ class _CloudRelayState extends State<CloudRelay> {
         '邀请码无效、已过期或已被使用。',
         'This invite is invalid, expired or already used.',
       ),
+      'cloud-custom' => t(
+        '此地址未启用访客中继或暂时不可用。请检查访客路径。原有配对仍然有效。',
+        'Guest relay unavailable. Check the guest route. Existing pairings are unchanged.',
+      ),
       'cloud-limit' => t(
         '已达到限制，请撤销闲置邀请或稍后再试。',
         'Limit reached. Revoke unused invites or try again later.',
@@ -136,7 +140,7 @@ class _CloudRelayState extends State<CloudRelay> {
                 autofocus: true,
                 autocorrect: false,
                 enableSuggestions: false,
-                maxLength: 180,
+                maxLength: 304,
                 minLines: 2,
                 maxLines: 4,
                 decoration: InputDecoration(
@@ -163,6 +167,38 @@ class _CloudRelayState extends State<CloudRelay> {
       ),
     );
     if (!mounted || code == null) return;
+    if (code.startsWith('PB2.')) {
+      final host = RegExp(
+        r'^PB2\.([a-z0-9.-]{3,253})\.[\w-]{43}$',
+      ).firstMatch(code)?.group(1);
+      if (host == null) {
+        setState(() => error = t('邀请码无效', 'Invalid invite code'));
+        return;
+      }
+      final trust = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(t('确认中继地址', 'Confirm relay address')),
+          content: Text(
+            t(
+              '将使用独立房间。仅在你信任此域名时继续。\n\n$host',
+              'You will use a separate room. Continue only if you trust this host.\n\n$host',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(t('取消', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('信任并加入', 'Trust and join')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || trust != true) return;
+    }
     await run(t('正在验证邀请…', 'Checking invite…'), () async {
       await widget.controller.relayCloud('join', {'code': code});
     });
@@ -175,7 +211,7 @@ class _CloudRelayState extends State<CloudRelay> {
         working == null &&
         widget.controller.ready &&
         !widget.controller.mutating;
-    if (widget.role == 'owner') {
+    if (widget.role == 'owner' || widget.role == 'custom') {
       return TextButton.icon(
         key: const Key('cloud-invites'),
         icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
@@ -186,6 +222,7 @@ class _CloudRelayState extends State<CloudRelay> {
                   controller: widget.controller,
                   t: t,
                   describe: message,
+                  custom: widget.role == 'custom',
                 ),
               )
             : null,
@@ -255,9 +292,11 @@ class _Invitations extends StatefulWidget {
     required this.controller,
     required this.t,
     required this.describe,
+    required this.custom,
   });
   final DesktopController controller;
   final RelayText t;
+  final bool custom;
   final String Function(Object) describe;
   @override
   State<_Invitations> createState() => _InvitationsState();
@@ -361,6 +400,13 @@ class _InvitationsState extends State<_Invitations> {
                   'Single-use codes expire in 24 hours. Recipients choose Use invite code on their computer, then scan their own QR.',
                 ),
               ),
+              if (widget.custom)
+                Text(
+                  t(
+                    '自建中继邀请码需要桌面端 0.12.2 或更高版本。不会分享已配对手机。',
+                    'Custom invites require desktop 0.12.2 or newer. Paired phones stay private.',
+                  ),
+                ),
               if (busy) const LinearProgressIndicator(),
               if (error != null)
                 Text(
@@ -412,7 +458,7 @@ class _InvitationsState extends State<_Invitations> {
       actions: [
         FilledButton.icon(
           key: const Key('cloud-new-code'),
-          onPressed: busy ? null : () => update('invite'),
+          onPressed: busy || error != null ? null : () => update('invite'),
           icon: const Icon(Icons.add_rounded, size: 18),
           label: Text(t('生成邀请码', 'Create invite')),
         ),

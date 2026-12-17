@@ -99,7 +99,8 @@ class _AutomationSettingState extends State<AutomationSetting> {
   @override
   Widget build(BuildContext context) => ProtectedControl(
     name: widget.preference,
-    child: SwitchListTile(
+    child: preferenceTile(
+      loading: !known && error == null,
       key: Key(widget.preference),
       contentPadding: const EdgeInsets.fromLTRB(20, 8, 16, 8),
       value: enabled,
@@ -129,5 +130,34 @@ class _AutomationSettingState extends State<AutomationSetting> {
         ],
       ),
     ),
+  );
+}
+
+// Mount the switch only once its first real value is available. Keep the
+// row's layout stable and let later user changes animate normally.
+Widget preferenceTile({
+  required bool loading,
+  required Key key,
+  required EdgeInsets contentPadding,
+  required Widget title,
+  required Widget subtitle,
+  required bool value,
+  required ValueChanged<bool>? onChanged,
+}) {
+  if (loading) {
+    return ListTile(
+      contentPadding: contentPadding,
+      title: title,
+      subtitle: subtitle,
+      trailing: const SizedBox(width: 60, height: 48),
+    );
+  }
+  return SwitchListTile(
+    key: key,
+    contentPadding: contentPadding,
+    title: title,
+    subtitle: subtitle,
+    value: value,
+    onChanged: onChanged,
   );
 }

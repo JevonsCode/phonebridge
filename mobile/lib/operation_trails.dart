@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_language.dart';
 import 'design.dart';
+import 'automation_settings.dart';
 
 /// Independent display preference; does not call connection or action methods.
 class OperationTrailSetting extends StatefulWidget {
@@ -59,7 +60,8 @@ class _OperationTrailSettingState extends State<OperationTrailSetting> {
   }
 
   @override
-  Widget build(BuildContext context) => SwitchListTile(
+  Widget build(BuildContext context) => preferenceTile(
+    loading: _loading,
     key: const Key('show-operation-trails'),
     contentPadding: const EdgeInsets.fromLTRB(20, 8, 16, 8),
     value: _enabled,
