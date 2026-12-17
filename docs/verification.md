@@ -2,6 +2,12 @@
 
 This document records evidence, not planned capabilities. Update it when tests finish. No private phone data, screenshots, tokens or serial numbers belong here.
 
+## Android 0.12.1 (2026-12-17)
+
+- 265 Android unit tests and 155 Flutter tests passed. Flutter analysis reported no issues. Regression coverage includes repeated view updates, remote gesture feedback, local touches and resuming with a fresh observation.
+- On an Android 36.1 emulator, a separate test app received an outside press from a non-virtual touchscreen and a virtual event from an accessibility gesture. The underlying button remained usable. Some devices may report only the start of a touch. This does not verify every manufacturer's touch reporting.
+- The signed arm64 APK upgraded 0.12.0 (4038) in place to 0.12.1 (4039) and cold-started successfully on the emulator.
+
 ## Desktop and Android 0.12.0 (2026-12-16)
 
 - Desktop and Android Flutter analysis passed. All 79 desktop and 155 mobile widget and unit tests passed. Android native unit tests also passed.

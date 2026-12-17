@@ -10,7 +10,6 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import android.view.MotionEvent
-import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -336,7 +335,7 @@ class MainActivity : FlutterActivity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         // A hardware touch in our own window is authoritative even while an AI gesture
         // is pending. Android's accessibility injector uses a virtual input device.
-        if (event.device?.isVirtual == false) {
+        if (LocalPhoneUse.hardwareTouch(event)) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     BridgeSession.localUse.begin(LocalPhoneUse.Touch.ACTIVITY)
@@ -346,14 +345,6 @@ class MainActivity : FlutterActivity() {
             }
         }
         return super.dispatchTouchEvent(event)
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.device?.isVirtual == false && event.action == KeyEvent.ACTION_DOWN) {
-            BridgeSession.localUse.activity()
-            BridgeSession.localInputDetected()
-        }
-        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {

@@ -1,5 +1,6 @@
 package dev.phonebridge.phonebridge
 
+import android.view.InputDevice
 import android.view.accessibility.AccessibilityEvent.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,7 +14,7 @@ class LocalPhoneUseTest {
     private fun request(id: String) = manager.request("pc", 1, "PC", id, true, true) { _, _ -> true }
     private fun advance(settled: Boolean) = manager.advance(settled) { _, _ -> true }
 
-    @Test fun gestureHoldAndFollowupActivityDelayFifoAndBlockLegacyInput() {
+    @Test fun heldFingerAndSecondTouchDelayFifoAndBlockLegacyInput() {
         use.begin(LocalPhoneUse.Touch.ACTIVITY)
         assertEquals("queued", request(a).state)
         assertEquals(2, request(b).position)
@@ -24,7 +25,8 @@ class LocalPhoneUseTest {
         assertFalse(advance(true))
         use.end(LocalPhoneUse.Touch.ACTIVITY)
         now += 9_999
-        use.activity()
+        use.begin(LocalPhoneUse.Touch.ACTIVITY)
+        use.end(LocalPhoneUse.Touch.ACTIVITY)
         now += 9_999
         assertFalse(advance(true))
         now++
@@ -36,7 +38,8 @@ class LocalPhoneUseTest {
         request(a)
         val old = manager.lease!!
         request(b)
-        use.activity()
+        use.begin(LocalPhoneUse.Touch.ACTIVITY)
+        use.end(LocalPhoneUse.Touch.ACTIVITY)
         manager.suspendForLocalUse()
         assertFalse(manager.valid(old))
         assertEquals("queued", manager.status("pc", 1, a).state)
@@ -62,7 +65,8 @@ class LocalPhoneUseTest {
     @Test fun cancelledPausedOwnerDoesNotReturnLaterOrConsumeAQueueSlot() {
         request(a)
         repeat(64) { request(java.util.UUID(1, it.toLong()).toString()) }
-        use.activity()
+        use.begin(LocalPhoneUse.Touch.ACTIVITY)
+        use.end(LocalPhoneUse.Touch.ACTIVITY)
         manager.suspendForLocalUse()
         assertEquals(64, manager.waitingCount)
         assertEquals(65, manager.pendingTaskCount)
@@ -72,55 +76,72 @@ class LocalPhoneUseTest {
         assertEquals(java.util.UUID(1, 0).toString(), manager.lease!!.controlId)
     }
 
-    @Test fun repeatedClickAfterOwnClickAndLongPressDoNotDisappearInTheEchoWindow() {
-        use.expectFeedback("app", isGesture = true, eventTypes = TYPE_VIEW_LONG_CLICKED)
-        assertFalse(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_START, null, now))
-        now += 600
-        assertFalse(use.accessibilityEvent(TYPE_VIEW_LONG_CLICKED, "app", now))
-        use.endRemoteGesture()
-        assertFalse(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_END, null, now))
-        now++
-        assertTrue(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_START, null, now))
+    @Test fun carouselAndTextUpdatesCannotSuspendOrKeepAControllerWaiting() {
+        assertEquals("active", request(a).state)
+        val owner = manager.lease!!
+        val updates = listOf(TYPE_VIEW_SCROLLED, TYPE_VIEW_TEXT_CHANGED, TYPE_VIEW_CLICKED,
+            TYPE_VIEW_LONG_CLICKED, TYPE_VIEW_CONTEXT_CLICKED, TYPE_WINDOW_CONTENT_CHANGED, TYPE_VIEW_FOCUSED)
+        repeat(18) {
+            now += 2_000
+            for (event in updates) assertFalse(use.accessibilityEvent(event, now))
+            assertFalse(use.active)
+            assertTrue(manager.valid(owner))
+        }
+        assertTrue(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_START, now))
+        manager.suspendForLocalUse()
         now += 15_000
-        assertTrue(use.active)
-        use.accessibilityEvent(TYPE_TOUCH_INTERACTION_END, null, now)
-        use.expectFeedback("app", eventTypes = TYPE_VIEW_CLICKED)
-        assertFalse(use.accessibilityEvent(TYPE_VIEW_CLICKED, "app", now))
-        assertTrue(use.accessibilityEvent(TYPE_VIEW_CLICKED, "app", now + 1))
+        assertFalse(advance(true))
+        assertTrue(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_END, now))
+        repeat(10) {
+            now += 1_000
+            assertFalse(use.accessibilityEvent(TYPE_VIEW_SCROLLED, now))
+            assertFalse(use.accessibilityEvent(TYPE_VIEW_TEXT_CHANGED, now))
+            assertEquals(it == 9, advance(true))
+        }
+        assertTrue(manager.lease!!.needsObservation)
     }
 
-    @Test fun onlyExpectedAccessibilityFeedbackIsSuppressedAndRealEventsExtendTheQuietInterval() {
-        use.expectFeedback("app", eventTypes = TYPE_VIEW_TEXT_CHANGED)
-        assertFalse(use.accessibilityEvent(TYPE_VIEW_TEXT_CHANGED, "app", now))
-        assertFalse(use.accessibilityEvent(TYPE_WINDOW_CONTENT_CHANGED, "app", now))
-        assertTrue(use.accessibilityEvent(TYPE_VIEW_CLICKED, "app", now))
-        use.expectFeedback("app", isGesture = true, eventTypes = TYPE_VIEW_SCROLLED)
-        now += 2_000
-        assertFalse(use.accessibilityEvent(TYPE_VIEW_SCROLLED, "app", now))
-        assertTrue(use.accessibilityEvent(TYPE_VIEW_CLICKED, "other", now))
+    @Test fun remoteTouchDoesNotPauseAndFollowingFingerIsNeverDebounced() {
+        use.beginRemoteGesture(now)
+        assertFalse(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_START, now))
+        now += 200
         use.endRemoteGesture()
-        now += 600
-        assertTrue(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_START, null, now))
-        now += 20_000
+        assertFalse(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_END, now))
+        assertFalse(use.active)
+        now++
+        assertTrue(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_START, now))
+        now += 15_000
         assertTrue(use.active)
-        assertTrue(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_END, null, now))
+        assertTrue(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_END, now))
+        now += 10_000
+        assertFalse(use.active)
+    }
+
+    @Test fun onlyHardwareTouchscreenDownCountsAndDoesNotLatch() {
+        val screen = InputDevice.SOURCE_TOUCHSCREEN
+        assertFalse(LocalPhoneUse.hardwareTouch(InputDevice.SOURCE_MOUSE, 2, false))
+        assertFalse(LocalPhoneUse.hardwareTouch(screen, -1, true))
+        assertFalse(LocalPhoneUse.hardwareTouch(screen, 0, false))
+        assertFalse(LocalPhoneUse.hardwareTouch(screen, 4, null))
+        assertFalse(LocalPhoneUse.hardwareTouch(screen, 4, true))
+        assertTrue(LocalPhoneUse.hardwareTouch(screen, 4, false))
+        use.touchDown()
         now += 9_999
         assertTrue(use.active)
         now++
         assertFalse(use.active)
     }
 
-    @Test fun appOpenedByARemoteTapDoesNotLookLikeOwnerInput() {
-        // Tapping Share in PhoneBridge opens the system chooser, which scrolls its list.
-        use.expectFeedback("dev.phonebridge.phonebridge", eventTypes = TYPE_VIEW_CLICKED)
-        assertFalse(use.accessibilityEvent(TYPE_VIEW_CLICKED, "dev.phonebridge.phonebridge", now))
+    @Test fun delayedRemoteFeedbackAndCancellationAloneDontPause() {
+        use.beginRemoteGesture(now)
+        now += 80
+        use.endRemoteGesture()
         now += 900
-        assertFalse(use.accessibilityEvent(TYPE_VIEW_SCROLLED, "com.android.intentresolver", now))
-        assertFalse(use.accessibilityEvent(TYPE_VIEW_TEXT_CHANGED, "com.twitter.android", now))
+        assertFalse(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_START, now - 950))
+        assertFalse(use.accessibilityEvent(TYPE_TOUCH_INTERACTION_END, now - 900))
         assertFalse(use.active)
-        // A click in the other app is still owner input, and so is a late scroll.
-        assertTrue(use.accessibilityEvent(TYPE_VIEW_CLICKED, "com.android.intentresolver", now))
-        now += 2_000
-        assertTrue(use.accessibilityEvent(TYPE_VIEW_SCROLLED, "com.android.intentresolver", now))
+        use.beginRemoteGesture(now)
+        use.endRemoteGesture()
+        assertFalse(use.active)
     }
 }

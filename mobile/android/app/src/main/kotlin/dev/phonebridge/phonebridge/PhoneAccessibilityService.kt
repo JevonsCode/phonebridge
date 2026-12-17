@@ -46,7 +46,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     private var lastScreenshot: ScreenshotPolicy.Frame? = null
     private val operationTrail by lazy { OperationTrail(this) }
     private val controlIndicator by lazy { ControlIndicator(this) }
-    fun showControlIndicator(visible: Boolean) = controlIndicator.update(visible)
+    fun showControlIndicator(visible: Boolean, waiting: Boolean) = controlIndicator.update(visible, waiting)
     var foregroundProtected = false
         private set
 
@@ -111,8 +111,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (operationTrail.ownsEvent(event)) return
         if (event != null && controlIndicator.owns(event.windowId)) return
-        if (event != null && BridgeSession.localUse.accessibilityEvent(event.eventType,
-                event.packageName?.toString(), event.eventTime)) BridgeSession.localInputDetected()
+        if (event != null && BridgeSession.localUse.accessibilityEvent(event.eventType, event.eventTime)) BridgeSession.localInputDetected()
         // A clock/status-bar refresh outside our verified screenshot crop does
         // not change the application image. Unknown, focused, overlapping and
         // structural events still invalidate the capture as before.
@@ -445,7 +444,6 @@ class PhoneAccessibilityService : AccessibilityService() {
                 if (!ime.currentInputStarted || ime.currentInputEditorInfo !== editor)
                     throw BridgeFailure("FOCUS_REQUIRED", "Input focus changed. Observe again.")
                 invalidateNodes()
-                BridgeSession.localUse.expectFeedback(scope.packageName, eventTypes = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
                 connection.commitText(text, 1, null)
                 complete(completed(), null)
             }
@@ -590,14 +588,6 @@ class PhoneAccessibilityService : AccessibilityService() {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, node.text?.length ?: 0)
             } else null
-            val feedback = when (action) {
-                "click" -> AccessibilityEvent.TYPE_VIEW_CLICKED
-                "long_click" -> AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or AccessibilityEvent.TYPE_VIEW_CONTEXT_CLICKED
-                "scroll_forward", "scroll_backward" -> AccessibilityEvent.TYPE_VIEW_SCROLLED
-                "cut", "paste" -> AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
-                else -> 0
-            }
-            if (feedback != 0) BridgeSession.localUse.expectFeedback(scope.packageName, eventTypes = feedback)
             if (!node.performAction(nodeActionId(action), arguments)) {
                 throw BridgeFailure("ACTION_REJECTED", "The application rejected the node action.")
             }
@@ -790,7 +780,6 @@ class PhoneAccessibilityService : AccessibilityService() {
             }
             invalidateNodes()
             val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-            BridgeSession.localUse.expectFeedback(scope.packageName, eventTypes = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
             if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
                 throw BridgeFailure("ACTION_REJECTED", "The application rejected text entry.")
             }
@@ -886,22 +875,15 @@ class PhoneAccessibilityService : AccessibilityService() {
                 override fun onCancelled(gestureDescription: GestureDescription?) {
                     BridgeSession.localUse.endRemoteGesture()
                     if (BridgeSession.isOperationCurrent(generation)) {
-                        // Android also cancels injection when a person starts touching a
-                        // different app, which may publish no click or scroll event.
-                        BridgeSession.localUse.activity()
-                        BridgeSession.localInputDetected()
+                        // Cancellation alone is not proof of a touch. Still fail the operation
+                        // and invalidate its targets; never replay a cancelled gesture.
                         clearOperationTrail(); invalidateNodes()
                         complete(null, BridgeFailure("GESTURE_CANCELLED", "Android cancelled the gesture; observe before retrying."))
                     } else complete(null, BridgeFailure("CONTROL_EXPIRED", "The control task ended during the gesture."))
                 }
             }, BridgeSession.main)
             if (!accepted) throw BridgeFailure("ACTION_REJECTED", "Android rejected gesture dispatch.")
-            val feedback = when (method) {
-                "swipe" -> AccessibilityEvent.TYPE_VIEW_SCROLLED
-                "long_press" -> AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or AccessibilityEvent.TYPE_VIEW_CONTEXT_CLICKED or AccessibilityEvent.TYPE_VIEW_CLICKED
-                else -> AccessibilityEvent.TYPE_VIEW_CLICKED
-            }
-            BridgeSession.localUse.expectFeedback(scope.packageName, isGesture = true, eventTypes = feedback, start = dispatchTime)
+            BridgeSession.localUse.beginRemoteGesture(dispatchTime)
             BridgeSession.recordGestureDispatch(generation, duration)
             operationTrail.show(TrailMotion(method, x1, y1, x2, y2, duration))
         } finally { selected?.recycle() }

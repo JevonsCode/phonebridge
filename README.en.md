@@ -6,6 +6,10 @@ PhoneBridge lets your AI assistant inspect a screen, take screenshots, tap, swip
 
 [Official website](https://jevonscode.github.io/phonebridge/en/) · [Download for Android, Windows or Mac](https://jevonscode.github.io/phonebridge/en/#downloads) · [Report an issue](https://github.com/JevonsCode/phonebridge/issues)
 
+## Android 0.12.1
+
+Carousels, automatic scrolling and text updates no longer keep pausing control. Update the Android app only. Desktop stays at 0.12.0.
+
 ## What's new in 0.12.0
 
 - **Switch between Android phones.** Pair each phone in its own relay room. Switching the selected phone keeps the others online. Commands already sent stay with their original device.
@@ -13,7 +17,7 @@ PhoneBridge lets your AI assistant inspect a screen, take screenshots, tap, swip
 - **Pair more easily.** The QR code stays still until it changes. Timed codes show the time left. Android shows local and relay connections on equal-height cards.
 - **Use the connection you need.** Local connections remain the default. The experimental relay requires both devices to reach the same endpoint. [iPhone and iPad testing](docs/iphone.md) still requires a Mac, Xcode and a reachable device.
 
-[Desktop 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.12.0) · [Android 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.12.0)
+[Desktop 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.12.0) · [Android 0.12.1](https://github.com/JevonsCode/phonebridge/releases/tag/v0.12.1)
 
 ## Install and pair
 
@@ -33,7 +37,7 @@ For a first test, open an allowed app and ask your assistant to find a visible b
 ## Using your phone
 
 - **Multiple devices.** A computer can connect to several phones, and several paired computers can share one phone. Each computer has its own app permissions. Tasks queue for control of each phone. Selecting a computer card lets you inspect its settings without changing the queue.
-- **Taking over.** When PhoneBridge detects local interaction, the AI yields. It can resume after about ten seconds without further detected input. To stay in control yourself, tap **Block control from all devices**. All computers disconnect until you manually resume on the phone.
+- **Taking over.** Detected local touches pause control. The interrupted task resumes first after about ten quiet seconds and must observe the screen again. Some devices report only touch-down, so the timer starts at the last press. To keep control while reading or holding a finger still, tap **Block control from all devices**.
 - **Screen and lock.** The phone must be awake and unlocked for app control. In Settings, choose to keep the screen on during control to prevent automatic sleep. Manually locking the screen takes precedence.
 - **Files.** Send one file at a time, up to 50 MiB, through the desktop interface or the AI's `phone_send_file` tool. The phone can automatically accept files from trusted computers or let you accept them individually. Open an image in the inbox to inspect it, or use the system share sheet to send a received file to another app. [File transfer](docs/file-transfer.md)
 - **Operation history.** Review timestamps, actions, and results on the phone or computer. The desktop log persists across restarts and omits typed text, screen contents, screenshots, and credentials. [Operation logs](docs/operation-logs.md)

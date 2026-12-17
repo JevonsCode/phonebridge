@@ -884,7 +884,7 @@ object BridgeSession {
         updateAwake(); showNotification()
         refreshControlIndicator()
     }
-    fun refreshControlIndicator() { service?.showControlIndicator(control.lease != null && !localUse.active) }
+    fun refreshControlIndicator() { service?.showControlIndicator(control.lease != null && !localUse.active, control.pendingTaskCount > 0) }
     private fun receive(t: Transport, text: String) {
         if (!t.connected) return
         val request = try { JSONObject(text) } catch (_: Exception) { pause(t, "Invalid command format."); return }

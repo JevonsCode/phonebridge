@@ -1,87 +1,68 @@
 package dev.phonebridge.phonebridge
 
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityEvent
 
-/** Main-thread input arbitration. Only event type, package and monotonic time are used. */
+/** Main-thread arbitration. Layout, click, text and scroll events do not prove physical input. */
 class LocalPhoneUse(private val uptime: () -> Long, private val quietMillis: Long = 10_000) {
     companion object {
-        const val FOREIGN_SETTLE_MILLIS = 2_000L
         fun requireFreshTarget(method: String) {
             if (method in setOf("tap", "long_press", "swipe", "node_action", "commit_text", "set_text", "global_action"))
                 throw BridgeFailure("OBSERVATION_REQUIRED", "Local input changed the screen. Request fresh state or a screenshot before acting.")
         }
+
+        // The accessibility injector and shell input use virtual devices. Never inspect coordinates.
+        internal fun hardwareTouch(source: Int, deviceId: Int, virtual: Boolean?) =
+            source and InputDevice.SOURCE_TOUCHSCREEN == InputDevice.SOURCE_TOUCHSCREEN &&
+                deviceId > 0 && virtual == false
+
+        internal fun hardwareTouch(event: MotionEvent) =
+            hardwareTouch(event.source, event.deviceId, event.device?.isVirtual)
     }
+
     enum class Touch { ACTIVITY, ACCESSIBILITY }
     private val held = mutableSetOf<Touch>()
     private var quietUntil = 0L
     val active: Boolean get() = held.isNotEmpty() || uptime() < quietUntil
 
-    fun activity() { quietUntil = uptime() + quietMillis }
-    fun begin(source: Touch) { held.add(source); activity() }
-    fun end(source: Touch) { if (held.remove(source)) activity() }
+    // ACTION_OUTSIDE reports only the down edge. Do not latch it waiting for a nonexistent UP.
+    fun touchDown() { quietUntil = uptime() + quietMillis }
+    fun begin(source: Touch) { held.add(source); touchDown() }
+    fun end(source: Touch) { if (held.remove(source)) touchDown() }
 
-    // App-generated accessibility events have no input origin. Ignore the expected app's
-    // feedback around an actual native dispatch, including delayed delivery after completion.
-    // A remote tap may open another app (share sheet, composer). Its layout scrolls and pre-filled
-    // text are not owner input, so they count as feedback for a short while from any package.
-    private data class Effect(val packageName: String, val start: Long, var end: Long, var touchUntil: Long,
-        var eventTypes: Int, var foreignUntil: Long)
-    private val effects = ArrayDeque<Effect>()
-    private var gesture: Effect? = null
+    private class Injection(val start: Long, var end: Long = Long.MAX_VALUE,
+        var startSeen: Boolean = false, var endSeen: Boolean = false)
+    private val injections = ArrayDeque<Injection>()
 
-    fun expectFeedback(packageName: String, isGesture: Boolean = false, eventTypes: Int, start: Long = uptime()) {
-        val now = uptime()
-        effects.removeAll { it.end < now - 1000 && it.foreignUntil < now - 1000 }
-        if (effects.size == 32) effects.removeFirst()
-        val touchEvents = AccessibilityEvent.TYPE_TOUCH_INTERACTION_START or AccessibilityEvent.TYPE_TOUCH_INTERACTION_END
-        val effect = Effect(packageName, start, if (isGesture) Long.MAX_VALUE else now + 500,
-            if (isGesture) Long.MAX_VALUE else -1, if (isGesture) eventTypes or touchEvents else eventTypes,
-            if (isGesture) Long.MAX_VALUE else now + FOREIGN_SETTLE_MILLIS)
-        effects.addLast(effect)
-        if (isGesture) gesture = effect
+    fun beginRemoteGesture(start: Long) {
+        endRemoteGesture()
+        if (injections.size == 32) injections.removeFirst()
+        injections.addLast(Injection(start))
     }
 
     fun endRemoteGesture() {
-        gesture?.let {
-            it.touchUntil = uptime()
-            it.end = it.touchUntil + 500
-            it.foreignUntil = it.touchUntil + FOREIGN_SETTLE_MILLIS
-        }
-        gesture = null
+        injections.lastOrNull()?.takeIf { it.end == Long.MAX_VALUE }?.end = uptime()
     }
 
-    fun accessibilityEvent(type: Int, packageName: String?, eventTime: Long): Boolean {
-        when (type) {
-            AccessibilityEvent.TYPE_TOUCH_INTERACTION_START,
-            AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> {
-                val source = Touch.ACCESSIBILITY
-                if (type == AccessibilityEvent.TYPE_TOUCH_INTERACTION_END && source in held) end(source)
-                else if (consumeFeedback(type, null, eventTime, touch = true)) return false
-                else if (type == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) begin(source)
-                else activity() // Android may attach mid-gesture.
-            }
-            AccessibilityEvent.TYPE_VIEW_CLICKED, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED,
-            AccessibilityEvent.TYPE_VIEW_CONTEXT_CLICKED, AccessibilityEvent.TYPE_VIEW_SCROLLED,
-            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
-                if (consumeFeedback(type, packageName, eventTime, touch = false)) return false
-                activity()
-            }
-            else -> return false
+    fun accessibilityEvent(type: Int, eventTime: Long): Boolean {
+        val down = type == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START
+        if (!down && type != AccessibilityEvent.TYPE_TOUCH_INTERACTION_END) return false
+        val source = Touch.ACCESSIBILITY
+        if (!down && source in held) {
+            end(source)
+            return true
         }
-        return true
-    }
-
-    private fun consumeFeedback(type: Int, packageName: String?, time: Long, touch: Boolean): Boolean {
-        val foreignLayout = type == AccessibilityEvent.TYPE_VIEW_SCROLLED || type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
-        if (!touch && foreignLayout && effects.any { time >= it.start && time <= it.foreignUntil }) return true
-        val effect = effects.firstOrNull {
-            (it.eventTypes and type) != 0 && time >= it.start &&
-                (if (touch) time <= it.touchUntil else it.packageName == packageName && time <= it.end)
-        } ?: return false
-        // One injection may produce many scroll/text updates, but only one click, start or end
-        // of a given type. A second click/interaction inside the short feedback window is local.
-        if (type != AccessibilityEvent.TYPE_VIEW_SCROLLED && type != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
-            effect.eventTypes = effect.eventTypes and type.inv()
+        // Match by original event time, not delivery time. Each injection has at most one
+        // start/end pair. A second touch must still interrupt the automation.
+        val own = injections.firstOrNull {
+            eventTime in it.start..it.end && (if (down) !it.startSeen else !it.endSeen)
+        }
+        if (own != null) {
+            if (down) own.startSeen = true else own.endSeen = true
+            return false
+        }
+        if (down) begin(source) else touchDown() // Service may have attached mid-touch.
         return true
     }
 }

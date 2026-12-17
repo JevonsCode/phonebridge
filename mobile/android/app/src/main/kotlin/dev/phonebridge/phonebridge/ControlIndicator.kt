@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.SweepGradient
 import android.os.SystemClock
 import android.view.Choreographer
+import android.view.MotionEvent
 import android.view.Gravity
 import android.view.RoundedCorner
 import android.view.View
@@ -42,9 +43,9 @@ internal class ControlIndicator(private val service: PhoneAccessibilityService) 
 
     fun owns(windowId: Int) = windowId >= 0 && windowId in windowIds
 
-    fun update(visible: Boolean) {
-        val style = AutomationPreferences.controlIndicatorStyle(service)
-        if (!visible || style == ControlIndicatorPolicy.OFF) { hide(); return }
+    fun update(visible: Boolean, waiting: Boolean) {
+        if (!visible && !waiting) { hide(); return }
+        val style = if (visible) AutomationPreferences.controlIndicatorStyle(service) else ControlIndicatorPolicy.OFF
         val current = view
         if (current != null && current.style == style) return
         hide()
@@ -57,6 +58,7 @@ internal class ControlIndicator(private val service: PhoneAccessibilityService) 
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT).apply {
                 gravity = Gravity.TOP or Gravity.LEFT
@@ -64,7 +66,7 @@ internal class ControlIndicator(private val service: PhoneAccessibilityService) 
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 title = "PhoneBridge control indicator"
             }
-            if (captures > 0) target.visibility = View.INVISIBLE
+            target.capturing = captures > 0
             view = target
             manager.addView(target, params)
             remember(target)
@@ -95,18 +97,32 @@ internal class ControlIndicator(private val service: PhoneAccessibilityService) 
     fun beginCapture(ready: () -> Unit) {
         captures++
         val target = view
-        if (target == null || target.visibility != View.VISIBLE) { ready(); return }
-        target.visibility = View.INVISIBLE
+        if (target == null || target.style == ControlIndicatorPolicy.OFF) { ready(); return }
+        target.capturing = true
         val choreographer = Choreographer.getInstance()
         choreographer.postFrameCallback { choreographer.postFrameCallback { ready() } }
     }
 
     fun endCapture() {
         if (captures > 0) captures--
-        if (captures == 0) view?.visibility = View.VISIBLE
+        if (captures == 0) view?.capturing = false
     }
 
     internal class EdgeView(context: Context, val style: String, private val radius: Float) : View(context) {
+        // Keep the non-touchable window during a capture, but never draw its edge in the image.
+        var capturing = false
+            set(value) { field = value; invalidate() }
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            // Some devices do not emit accessibility touch boundaries without touch exploration.
+            // Use only a physical screen-down notification while a task is active or waiting.
+            if (event.actionMasked == MotionEvent.ACTION_OUTSIDE && LocalPhoneUse.hardwareTouch(event)) {
+                BridgeSession.localUse.touchDown()
+                BridgeSession.localInputDetected()
+            }
+            return false
+        }
+
         private val density = resources.displayMetrics.density
         private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.STROKE }
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.STROKE }
@@ -132,6 +148,7 @@ internal class ControlIndicator(private val service: PhoneAccessibilityService) 
         }
 
         override fun onDraw(canvas: Canvas) {
+            if (capturing || style == ControlIndicatorPolicy.OFF) return
             val w = width.toFloat(); val h = height.toFloat()
             val shader = sweep
             if (style == ControlIndicatorPolicy.CYBER && shader != null) {

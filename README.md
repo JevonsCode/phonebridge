@@ -6,6 +6,10 @@
 
 [官方网站](https://jevonscode.github.io/phonebridge/) · [English website](https://jevonscode.github.io/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.12.0/phonebridge-0.12.0-windows-setup.exe) · [下载 Mac 客户端](https://jevonscode.github.io/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.12.0/phonebridge-0.12.0-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
 
+## 安卓版 0.12.1 更新
+
+修复轮播、自动滚动和文字刷新反复触发「手机使用中」的问题。手机端更新即可，桌面版保持 0.12.0。
+
 ## 0.12.0 更新
 
 - **多部安卓手机同时在线**。每部手机使用独立的中继房间。切换控制目标时，其他手机保持连接，已经发出的操作仍由原设备处理。
@@ -13,7 +17,7 @@
 - **扫码与设备列表**。配对码内容不变时保持静止，更新时平滑切换，限时码显示剩余进度。安卓设备卡片统一高度，区分局域网和中继，连接指示点来回闪动。
 - **连接条件**。默认使用局域网。实验性中继需要两端都能访问同一入口。[iPhone 和 iPad 测试](docs/iphone.md) 仍需 Mac、Xcode 和可达的设备。
 
-[桌面版 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.12.0) · [安卓版 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.12.0)
+[桌面版 0.12.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.12.0) · [安卓版 0.12.1](https://github.com/JevonsCode/phonebridge/releases/tag/v0.12.1)
 
 PhoneBridge 提供手机执行工具，不内置大模型，也不承诺“完全控制手机”。无障碍权限需要机主在系统设置中亲自开启。微信功能基于可见界面，不读取私有聊天数据库。真机兼容性与验证范围见 [验证记录](docs/verification.md)。
 
@@ -47,7 +51,7 @@ PhoneBridge MCP → 本机 Hub ← 经过配对的 Android 手机
 
 ### 手动使用手机时
 
-检测到本机触摸、点击、滚动或输入后，AI 暂停并等待。最后一次可识别的操作结束约 10 秒后，原任务先恢复，其他任务继续按顺序等待。AI 应使用原任务句柄等待，并重新观察界面再操作。其他应用上报的交互事件因应用、系统而异，静止阅读也可能无法识别；要持续自用，可在手机首页点「禁止所有设备控制」。
+检测到本机触屏时，AI 会暂停。最后一次可识别的触摸结束约 10 秒后，原任务优先恢复，重新观察界面再操作。部分系统只能识别按下，此时从最后一次按下开始计时。静止阅读或长按时如需持续独占手机，请在手机首页点「禁止所有设备控制」。
 
 ### 0.7.0：多设备与 AI 控制排队
 
