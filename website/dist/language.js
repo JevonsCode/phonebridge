@@ -3,12 +3,13 @@
   const current = document.documentElement.lang.startsWith('zh') ? 'zh' : 'en';
   let saved;
   try { saved = localStorage.getItem(key); } catch { /* Private browsing can deny storage. */ }
-  const browserLanguage = navigator.languages?.[0] || navigator.language || 'en';
   const requested = new URL(location.href).searchParams.get('lang');
   const preferred = ['zh', 'en'].includes(requested) ? requested
     : ['zh', 'en'].includes(saved) ? saved
-    : /^zh(?:-|$)/i.test(browserLanguage) ? 'zh' : 'en';
-  // The English URL is an explicit entry. Only the root chooses automatically.
+    : null;
+  // Never auto-redirect solely on navigator.language: search crawlers (e.g. Googlebot
+  // with en-US) would be redirected off /phonebridge/ and fail to index the root page.
+  // Respect only explicit ?lang= or a previously saved user switch.
   if (current === 'zh' && preferred === 'en') {
     const destination = new URL('./en/', location.href);
     destination.search = location.search;

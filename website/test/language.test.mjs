@@ -15,15 +15,19 @@ function visit({lang='zh-CN', languages=['en-US'], saved=null, denied=false, has
   return {location,data,links};
 }
 
-test('fresh English preference selects the English page before rendering and retains URL context',()=>{
+test('fresh English browser without explicit choice stays on root page so crawlers can index it',()=>{
   const {location}=visit({hash:'#how',search:'?ref=share'});
-  assert.equal(location.redirect,'https://example.com/phonebridge/en/?ref=share#how');
+  assert.equal(location.redirect,undefined);
+});
+test('explicit ?lang=en redirects to English page and retains URL context',()=>{
+  const {location}=visit({hash:'#how',search:'?lang=en&ref=share'});
+  assert.equal(location.redirect,'https://example.com/phonebridge/en/?lang=en&ref=share#how');
 });
 test('Chinese system variants keep the Chinese page',()=>{
   for(const language of ['zh','zh-CN','zh-TW','zh-HK']) assert.equal(visit({languages:[language]}).location.redirect,undefined);
 });
-test('first preferred language wins; unsupported languages use English',()=>{
-  assert.equal(visit({languages:['fr-FR','zh-CN']}).location.redirect,'https://example.com/phonebridge/en/');
+test('unsupported browser languages stay on the root page without auto redirect',()=>{
+  assert.equal(visit({languages:['fr-FR','zh-CN']}).location.redirect,undefined);
 });
 test('saved manual Chinese choice wins over browser English',()=>{
   assert.equal(visit({saved:'zh'}).location.redirect,undefined);
@@ -41,14 +45,14 @@ test('manual selection persists and retains the current section after anchor nav
   assert.equal(data.get('phonebridge.language'),'zh');
   assert.equal(links[0].href,'https://example.com/phonebridge/?lang=zh#how');
 });
-test('blocked storage does not prevent language selection or native links',()=>{
+test('blocked storage does not prevent explicit language links',()=>{
   const {links,location}=visit({denied:true});
-  assert.equal(location.redirect,'https://example.com/phonebridge/en/');
+  assert.equal(location.redirect,undefined);
   assert.doesNotThrow(()=>links[0].click());
   assert.equal(links[0].href,'https://example.com/phonebridge/?lang=zh');
   // Follow the actual destination under the same blocked storage and English browser.
   assert.equal(visit({denied:true,search:new URL(links[0].href).search}).location.redirect,undefined);
 });
-test('invalid saved preferences fall back to browser language',()=>{
-  assert.equal(visit({saved:'garbage',languages:['zh-CN']}).location.redirect,undefined);
+test('invalid saved preferences keep the current page without redirecting',()=>{
+  assert.equal(visit({saved:'garbage',languages:['en-US']}).location.redirect,undefined);
 });
