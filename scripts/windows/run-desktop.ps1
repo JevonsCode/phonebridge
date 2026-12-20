@@ -55,9 +55,50 @@ function Read-PhoneBridgeDesktopConfiguration([string]$Path) {
     return $config
 }
 
+function Get-PhoneBridgeConhostPath {
+    if ([string]::IsNullOrWhiteSpace($env:SystemRoot)) {
+        throw 'SystemRoot environment variable is unavailable.'
+    }
+    return [IO.Path]::GetFullPath((Join-Path $env:SystemRoot 'System32\conhost.exe'))
+}
+
+function Test-PhoneBridgeTaskAction($Action, $Config, [string]$ConfigPath) {
+    if ($null -eq $Action -or $null -eq $Config -or [string]::IsNullOrWhiteSpace($ConfigPath)) { return $false }
+    foreach ($property in @('Execute', 'Arguments', 'WorkingDirectory')) {
+        if (-not ($Action.PSObject.Properties.Name -contains $property) -or $Action.$property -isnot [string]) {
+            return $false
+        }
+    }
+    foreach ($field in @('powershellPath', 'launcherPath', 'projectRoot')) {
+        if (-not ($Config.PSObject.Properties.Name -contains $field) -or
+            $Config.$field -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($Config.$field) -or
+            -not [IO.Path]::IsPathRooted($Config.$field) -or
+            $Config.$field -match '["\r\n]') {
+            return $false
+        }
+    }
+    if ($Action.WorkingDirectory -ne $Config.projectRoot) { return $false }
+    $expectedArguments = Get-PhoneBridgeTaskArguments $Config.launcherPath $ConfigPath
+    if ($Action.Execute -eq $Config.powershellPath -and $Action.Arguments -eq $expectedArguments) {
+        return $true
+    }
+    $conhostPath = Get-PhoneBridgeConhostPath
+    if ($Action.Execute -ne $conhostPath) { return $false }
+    if (-not $Action.Arguments.StartsWith('--headless ', [StringComparison]::Ordinal)) { return $false }
+    $wrappedArguments = $Action.Arguments.Substring('--headless '.Length)
+    $allowedWrappedArguments = @(
+        ('"{0}" {1}' -f $Config.powershellPath, $expectedArguments)
+    )
+    if ($Config.powershellPath -notmatch '\s') {
+        $allowedWrappedArguments += ('{0} {1}' -f $Config.powershellPath, $expectedArguments)
+    }
+    return ($wrappedArguments -in $allowedWrappedArguments)
+}
+
 function Assert-PhoneBridgeTaskOwnership($Task, $Config, [string]$ConfigPath) {
     $sid = Get-PhoneBridgeUserSid
-    if ($null -eq $Config -or $Task.Description -ne "PhoneBridge Desktop managed task v1; owner=$sid") {
+    if ($null -eq $Task -or $null -eq $Config -or $Task.Description -ne "PhoneBridge Desktop managed task v1; owner=$sid") {
         throw 'Refusing to overwrite or remove a foreign PhoneBridge Desktop scheduled task.'
     }
     $principalSid = $Task.Principal.UserId
@@ -68,9 +109,7 @@ function Assert-PhoneBridgeTaskOwnership($Task, $Config, [string]$ConfigPath) {
     $actions = @($Task.Actions)
     if ($principalSid -ne $sid -or [string]$Task.Principal.RunLevel -notin @('Limited', '0') -or
         [string]$Task.Principal.LogonType -notin @('Interactive', '3') -or
-        $actions.Count -ne 1 -or $actions[0].Execute -ne $Config.powershellPath -or
-        $actions[0].Arguments -ne (Get-PhoneBridgeTaskArguments $Config.launcherPath $ConfigPath) -or
-        $actions[0].WorkingDirectory -ne $Config.projectRoot) {
+        $actions.Count -ne 1 -or -not (Test-PhoneBridgeTaskAction $actions[0] $Config $ConfigPath)) {
         throw 'Refusing a scheduled task whose user, privilege, or launch action is not owned by PhoneBridge.'
     }
 }

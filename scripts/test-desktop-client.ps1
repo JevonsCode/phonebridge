@@ -15,6 +15,7 @@ if ($PSVersionTable.PSEdition -ne 'Desktop') {
 }
 $project=Split-Path $PSScriptRoot -Parent
 & (Join-Path $project 'scripts\windows\test-atomic-config.ps1')
+& (Join-Path $project 'scripts\windows\test-task-ownership.ps1')
 & (Join-Path $project 'desktop\test-setup-transaction.ps1')
 & (Join-Path $project 'desktop\test-allow-lan.ps1')
 if ($PackageDirectory) { $runtime=Join-Path $PackageDirectory 'runtime\node.exe'; $entry=Join-Path $PackageDirectory 'desktop\server.mjs' } else { $runtime=(Get-Command node.exe -CommandType Application | Select-Object -First 1).Source; $entry=Join-Path $project 'desktop\server.mjs' }

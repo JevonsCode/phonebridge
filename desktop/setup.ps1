@@ -5,7 +5,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PackageRoot = (Resolve-Path -LiteralPath $PackageRoot).ProviderPath
 $configPath = if ($env:PHONEBRIDGE_DESKTOP_CONFIG) { [IO.Path]::GetFullPath($env:PHONEBRIDGE_DESKTOP_CONFIG) } else { Join-Path ([Environment]::GetFolderPath('UserProfile')) '.phonebridge\desktop.json' }
-. (Join-Path $PackageRoot 'scripts\windows\run-desktop.ps1') -LoadHelpers
+. (Join-Path $PackageRoot 'scripts\windows\run-desktop.ps1') -LoadHelpers -ValidateOnly:$ValidateOnly
 . (Join-Path $PSScriptRoot 'setup-transaction.ps1')
 . (Join-Path $PSScriptRoot 'install-mcp-launcher.ps1')
 . (Join-Path $PackageRoot 'scripts\windows\atomic-config.ps1')

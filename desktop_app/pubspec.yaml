@@ -1,7 +1,7 @@
 name: phonebridge_desktop
 description: PhoneBridge desktop companion.
 publish_to: none
-version: 0.12.3+2041
+version: 0.12.4+2042
 environment:
   sdk: ^3.11.5
 dependencies:

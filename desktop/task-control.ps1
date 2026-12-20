@@ -1,7 +1,8 @@
 #requires -Version 5.1
 param([Parameter(Mandatory)][string]$ConfigurationPath)
 $ErrorActionPreference='Stop'
-. (Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts\windows\run-desktop.ps1') -LoadHelpers
+$ConfigurationPath = [IO.Path]::GetFullPath($ConfigurationPath)
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts\windows\run-desktop.ps1') -ConfigurationPath $ConfigurationPath -LoadHelpers
 $config=Read-PhoneBridgeDesktopConfiguration $ConfigurationPath
 $task=@(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object TaskName -eq 'PhoneBridge Desktop')
 if ($task.Count -eq 0) { exit 2 }
