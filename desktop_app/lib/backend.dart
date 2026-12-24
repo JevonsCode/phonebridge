@@ -116,7 +116,7 @@ class DashboardApi {
         seconds: route == 'relay-cloud'
             ? 190
             : route == 'send-file'
-            ? 65
+            ? 305
             : route == 'allow-lan'
             ? 90
             : route == 'status'
@@ -141,6 +141,7 @@ class DashboardApi {
           'iphone',
           'allow-lan',
           'send-file',
+          'cancel-file',
           'device-management',
           'usb-pair',
         ].contains(route)) {
@@ -220,6 +221,9 @@ class DesktopDevice {
     }
     preferred = data['preferred'] == true;
     viaRelay = data['viaRelay'] == true;
+    fileStreaming =
+        data['capabilities'] is List &&
+        (data['capabilities'] as List).contains('file_stream_v2');
     paused = data['paused'] == true;
     modelName = data['modelName'] as String?;
     connected = data['connected'];
@@ -256,7 +260,8 @@ class DesktopDevice {
   late final String id, name;
   late final String? modelName;
   late final bool paused, preferred, viaRelay;
-  bool get supportsFiles => !isIPhone && !viaRelay;
+  late final bool fileStreaming;
+  bool get supportsFiles => !isIPhone && (!viaRelay || fileStreaming);
   late final bool connected, busy, readOnly, isIPhone;
   late final String? connectionId, controlOwnerName;
   late final bool controlling;
@@ -485,6 +490,7 @@ class DesktopController extends ChangeNotifier {
   bool _disposed = false, _polling = false, _owned = false;
   int _generation = 0;
   bool starting = false, mutating = false;
+  bool _preparingFile = false;
   final String? installedVersion;
   DesktopStatus? status;
   BackendFailure? _connectionFailure, _actionFailure;
@@ -652,7 +658,14 @@ class DesktopController extends ChangeNotifier {
     Map<String, dynamic> body = const {},
   ]) async {
     if (_disposed || mutating || _api == null) return;
-    mutating = true;
+    // Preparing a large local snapshot must not block status polling or cancellation.
+    final preparing = route == 'send-file';
+    if (preparing) {
+      if (_preparingFile) return;
+      _preparingFile = true;
+    } else {
+      mutating = true;
+    }
     _actionFailure = null;
     changed();
     try {
@@ -664,7 +677,11 @@ class DesktopController extends ChangeNotifier {
             : const BackendFailure('request');
       }
     } finally {
-      mutating = false;
+      if (preparing) {
+        _preparingFile = false;
+      } else {
+        mutating = false;
+      }
       changed();
     }
     if (_actionFailure == null) await refresh();

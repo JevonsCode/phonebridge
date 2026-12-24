@@ -42,9 +42,9 @@ test('two encrypted relay rooms share a hub, switch targets and recover independ
     await rm(tmp, { recursive: true, force: true });
   });
   await rooms.load();
-  const connect = async (index: number, id: string) => {
+  const connect = async (index: number, id: string, streaming = true) => {
     await until(() => rooms.status.rooms[index]?.state === 'waiting');
-    const phone = await relayPeer({...profiles[index]!, device: loop + 'device'}, id, index ? 'B' : 'A');
+    const phone = await relayPeer({...profiles[index]!, device: loop + 'device'}, id, index ? 'B' : 'A', streaming);
     phones.push(phone);
     await until(async () => (await client.devices()).some(d => d.connected && d.id === id && d.viaRelay));
     return phone;
@@ -61,19 +61,73 @@ test('two encrypted relay rooms share a hub, switch targets and recover independ
   assert.deepEqual(result.map(r => r.phone), ['A','B']);
   assert.deepEqual(a.events, ['acquire_control','state']);
   assert.deepEqual(b.events, ['acquire_control','state']);
+  // B is preferred, but the offer and every chunk stay bound to A.
+  const photo = join(tmp, 'chosen.png');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await writeFile(photo, png);
+  const offer = await client.sendFile(photo, {taskHandle:first.taskHandle as string}) as {transfer:{id:string;state:string}};
+  const {id} = offer.transfer;
+  assert.equal(offer.transfer.state, 'pending');
+  assert.equal(a.frames.length, 0);
+  assert.equal((await fetch(new URL('/files/' + id, url), {headers:{Authorization:'Bearer ' + token}})).status, 404);
+  const {streamKey} = a.offers.shift()!;
+  assert.ok(streamKey);
+  assert.ok(!JSON.stringify(await client.devices()).includes(streamKey));
+  const pull = {type:'file_pull',id,offset:0,streamKey};
+  b.send(pull);
+  await until(() => b.frames.length === 1);
+  assert.deepEqual(b.frames.shift(), {type:'file_error',id});
+  a.send(pull);
+  await until(() => a.frames.length === 1);
+  assert.deepEqual(a.frames.shift(), {type:'file_chunk',id,offset:0,data:png.toString('base64')});
+  a.send({type:'file_commit',id,streamKey});
+  await until(() => a.frames.length === 1);
+  assert.deepEqual(a.frames.shift(), {type:'file_ready',id});
+  for (let retry = 0; retry < 2; ++retry) {
+    a.send({type:'file_receipt',id,streamKey,state:'received',location:'gallery'});
+    await until(() => a.frames.length === 1);
+    assert.deepEqual(a.frames.shift(), {type:'file_ack',id,state:'received'});
+  }
+  assert.deepEqual((await client.devices()).find(d => d.id === idA)?.transfer,
+    {id,name:'chosen.png',size:png.length,transferred:png.length,state:'received',location:'gallery'});
   b.ws.terminate();
   await until(async () => !(await client.devices()).some(d => d.id === idB && d.connected));
   await assert.rejects(client.acquire(), {code:'NO_DEVICE'});
   assert.equal((await state(first)).phone, 'A');
-  await connect(1,idB);
+  await connect(1,idB,false);
+  await assert.rejects(client.sendFile(photo, {deviceId:idB}), {code:'UNSUPPORTED'});
   await assert.rejects(state(next), {code:'CONTROL_EXPIRED'});
   assert.equal((await client.acquire()).deviceId, idB);
   assert.equal((await state(first)).phone, 'A');
+  const archive = join(tmp,'archive.unknown');
+  const content = randomBytes(700001);
+  await writeFile(archive, content);
+  await client.sendFile(archive, {deviceId:idA});
+  const {id: transferId, streamKey:key} = a.offers.shift()!;
+  const nextPull = {type:'file_pull', id:transferId, streamKey:key, offset:0};
+  a.send(nextPull);
+  await until(() => a.frames.length === 32);
+  const firstChunk = Buffer.from(a.frames[0]!.data,'base64');
+  assert.deepEqual(firstChunk,content.subarray(0,16384));
+  await assert.rejects(client.request('/cancel-file',{deviceId:idB,transferId}), {code:'FILE_UNAVAILABLE'});
   rooms.manage({action:'pause'});
   await until(async () => !(await client.devices()).some(d => d.connected));
   rooms.manage({action:'resume'});
   // Both phones reuse the pre-pause credentials, including the secondary room.
-  await Promise.all([connect(0,idA), connect(1,idB)]);
+  const [again] = await Promise.all([connect(0,idA), connect(1,idB)]);
+  again.send({...nextPull,offset:16384,streamKey:randomUUID()});
+  await until(()=>again.frames.length===1);
+  assert.equal(again.frames.shift()?.type,'file_error');
+  again.send({...nextPull,offset:16384});
+  await until(()=>again.frames.length===32);
+  assert.deepEqual(Buffer.from(again.frames.shift()!.data,'base64'),content.subarray(16384,32768));
+  again.frames.length=0;
+  assert.equal((await client.request('/cancel-file',{deviceId:idA,transferId})).transfer.state,'cancelled');
+  await until(()=>again.frames.length===1);
+  assert.deepEqual(again.frames.shift(),{type:'file_cancel',id:transferId});
+  again.send({...nextPull,offset:16384});
+  await until(()=>again.frames.length===1);
+  assert.equal(again.frames.shift()?.type,'file_cancel');
   await assert.rejects(state(first), {code:'CONTROL_EXPIRED'});
   await select(idA);
   const reconnected = await client.acquire();

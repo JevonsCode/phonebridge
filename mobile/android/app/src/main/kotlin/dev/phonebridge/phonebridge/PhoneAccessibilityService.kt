@@ -43,6 +43,8 @@ class PhoneAccessibilityService : AccessibilityService() {
     private val imageWorker = Executors.newSingleThreadExecutor()
     private var uiEpoch = 0L
     private var possibleSystemRefreshWindows: Set<Int> = emptySet()
+    private var pickerWindowId: Int? = null
+    private var pickerPackage: String? = null
     private var lastScreenshot: ScreenshotPolicy.Frame? = null
     private val operationTrail by lazy { OperationTrail(this) }
     private val controlIndicator by lazy { ControlIndicator(this) }
@@ -111,6 +113,14 @@ class PhoneAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (operationTrail.ownsEvent(event)) return
         if (event != null && controlIndicator.owns(event.windowId)) return
+        if (event != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString()
+            if (PhotoPickerPolicy.protects(pkg, event.className?.toString())) {
+                pickerWindowId = event.windowId
+                pickerPackage = pkg
+                invalidateNodes()
+            }
+        }
         if (event != null && BridgeSession.localUse.accessibilityEvent(event.eventType, event.eventTime)) BridgeSession.localInputDetected()
         // A clock/status-bar refresh outside our verified screenshot crop does
         // not change the application image. Unknown, focused, overlapping and
@@ -198,11 +208,13 @@ class PhoneAccessibilityService : AccessibilityService() {
         val packageName: String,
         val windowId: Int,
         val bounds: Rect,
+        val appBounds: Rect,
         val screenWidth: Int,
         val screenHeight: Int,
         val foreign: List<Rect>,
         val excludedSystemWindowIds: Set<Int>,
         val occlusions: List<Occlusion>,
+        val excludedOverlays: List<String> = emptyList(),
     )
     private data class Occlusion(val bounds: Rect, val details: Map<String, Any>, val toast: Boolean)
 
@@ -212,13 +224,21 @@ class PhoneAccessibilityService : AccessibilityService() {
      */
     private fun windowScope(): WindowScope {
         requireUnlocked()
-        val root = rootInActiveWindow ?: throw BridgeFailure("NO_WINDOW", "No accessible active application window.")
+        val root = rootInActiveWindow ?: run {
+            invalidateNodes()
+            throw PhotoPickerPolicy.unavailable(pickerWindowId != null)
+        }
         val activePackage: String
         val rootBounds = Rect()
         val rootId: Int
         try {
             activePackage = root.packageName?.toString() ?: throw BridgeFailure("NO_WINDOW", "Active package is unknown.")
             rootId = root.windowId
+            if (PhotoPickerPolicy.protects(activePackage, root.className?.toString()) ||
+                (pickerPackage == activePackage && pickerWindowId == rootId)) {
+                invalidateNodes()
+                throw PhotoPickerPolicy.unavailable(true)
+            }
             root.getBoundsInScreen(rootBounds)
         } finally {
             root.recycle()
@@ -227,11 +247,17 @@ class PhoneAccessibilityService : AccessibilityService() {
         try {
             val active = visible.firstOrNull { it.id == rootId }
                 ?: throw BridgeFailure("WINDOW_UNSAFE", "Cannot verify the active window.")
+            if (pickerWindowId != null && visible.any { it.id == pickerWindowId && (it.isActive || it.isFocused) }) {
+                invalidateNodes()
+                throw PhotoPickerPolicy.unavailable(true)
+            }
             if (!BridgeSession.isAllowed(activePackage)) {
                 throw BridgeFailure("PACKAGE_BLOCKED", "The active application is not in the phone allowlist.",
                     mapOf("foregroundPackage" to activePackage, "windowType" to active.type))
             }
             requireOrdinaryApp(activePackage)
+            pickerWindowId = null
+            pickerPackage = null
             if (active.type != AccessibilityWindowInfo.TYPE_APPLICATION ||
                 active.displayId != Display.DEFAULT_DISPLAY || active.isInPictureInPictureMode) {
                 throw BridgeFailure("WINDOW_UNSAFE", "Only a normal application on the primary display is supported.",
@@ -296,10 +322,26 @@ class PhoneAccessibilityService : AccessibilityService() {
                     !Rect.intersects(area, bounds)
             }.map { it.id }.toSet()
             possibleSystemRefreshWindows = excludedSystemWindowIds
-            return WindowScope(activePackage, rootId, bounds, screen.width(), screen.height(), foreign, excludedSystemWindowIds, occlusions)
+            return WindowScope(activePackage, rootId, bounds, appBounds, screen.width(), screen.height(), foreign, excludedSystemWindowIds, occlusions)
         } finally {
             visible.forEach { it.recycle() }
         }
+    }
+
+    private fun captureScope(scope: WindowScope): WindowScope {
+        val crop = WindowGeometry.visibleCrop(geometry(scope.bounds), scope.occlusions.map { geometry(it.bounds) })
+            ?: run {
+                val blocker = scope.occlusions.first { Rect.intersects(it.bounds, scope.bounds) }
+                val hint = when (blocker.details["obscuredBy"]) {
+                    "keyboard" -> "Dismiss the keyboard."
+                    "toast" -> "Wait for the toast to disappear."
+                    else -> "Dismiss the system panel or floating window."
+                }
+                throw BridgeFailure("WINDOW_OBSCURED", "$hint Too little of the app is visible. Observe again.", blocker.details)
+            }
+        val excluded = scope.occlusions.filter { Rect.intersects(it.bounds, scope.bounds) }
+            .mapNotNull { it.details["obscuredBy"] as? String }.distinct()
+        return scope.copy(bounds = Rect(crop.left, crop.top, crop.right, crop.bottom), excludedOverlays = excluded)
     }
 
     private fun requireClearCrop(scope: WindowScope) {
@@ -332,7 +374,7 @@ class PhoneAccessibilityService : AccessibilityService() {
 
     private fun requireSameWindow(before: WindowScope, after: WindowScope) {
         if (before.packageName != after.packageName || before.windowId != after.windowId ||
-            before.bounds != after.bounds || before.screenWidth != after.screenWidth ||
+            before.bounds != after.bounds || before.appBounds != after.appBounds || before.screenWidth != after.screenWidth ||
             before.screenHeight != after.screenHeight) {
             throw BridgeFailure("WINDOW_CHANGED", "The application window changed. Observe again.")
         }
@@ -495,7 +537,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     private fun observe(): JSONObject {
         invalidateNodes()
         val scope = windowScope()
-        val root = rootInActiveWindow ?: throw BridgeFailure("NO_WINDOW", "No accessible application window.")
+        val root = rootInActiveWindow ?: throw PhotoPickerPolicy.unavailable(pickerWindowId != null)
         val result = JSONArray()
         val observationId = UUID.randomUUID().toString()
         val observedAt = System.currentTimeMillis()
@@ -623,7 +665,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     private fun resolveSelector(selector: NodeSelector, scope: WindowScope): AccessibilityNodeInfo {
-        val root = rootInActiveWindow ?: throw BridgeFailure("NO_WINDOW", "No accessible application window.")
+        val root = rootInActiveWindow ?: throw PhotoPickerPolicy.unavailable(pickerWindowId != null)
         val matches = mutableListOf<AccessibilityNodeInfo>()
         var visited = 0
         var truncated = false
@@ -653,7 +695,7 @@ class PhoneAccessibilityService : AccessibilityService() {
 
     private fun protectedBounds(scope: WindowScope): List<WindowGeometry.Bounds> {
         if (scope.packageName != packageName || !AutomationPreferences.protectConnectionControls(this)) return emptyList()
-        val root = rootInActiveWindow ?: throw BridgeFailure("NO_WINDOW", "No accessible application window.")
+        val root = rootInActiveWindow ?: throw PhotoPickerPolicy.unavailable(pickerWindowId != null)
         val result = mutableListOf<WindowGeometry.Bounds>()
         var visited = 0
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
@@ -681,7 +723,7 @@ class PhoneAccessibilityService : AccessibilityService() {
 
     private fun requireFocusedInputProtection(scope: WindowScope) {
         if (scope.packageName != packageName || !AutomationPreferences.protectConnectionControls(this)) return
-        val root = rootInActiveWindow ?: throw BridgeFailure("NO_WINDOW", "No accessible application window.")
+        val root = rootInActiveWindow ?: throw PhotoPickerPolicy.unavailable(pickerWindowId != null)
         try {
             val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 ?: throw BridgeFailure("PROTECTED_CONTROL", "Cannot verify this PhoneBridge input field. Choose another target.")
@@ -908,12 +950,11 @@ class PhoneAccessibilityService : AccessibilityService() {
             if (!value.isFinite() || value != value.toLong().toDouble()) throw BridgeFailure("INVALID_ARGUMENT", "Image coordinates must be integers.")
             return value
         }
-        return ScreenshotPolicy.point(lastScreenshot, id, coordinate("imageX"), coordinate("imageY"), uiEpoch, screenshotWindow(scope))
+        return ScreenshotPolicy.point(lastScreenshot, id, coordinate("imageX"), coordinate("imageY"), uiEpoch, screenshotWindow(captureScope(scope)))
     }
 
     private fun screenshot(generation: Long, complete: (JSONObject?, BridgeFailure?) -> Unit) {
-        val scope = windowScope()
-        requireClearCrop(scope)
+        val scope = captureScope(windowScope())
         controlIndicator.beginCapture { try { captureScreen(scope, generation, complete) } catch (e: BridgeFailure) { controlIndicator.endCapture(); complete(null, e) }
             catch (_: Exception) { controlIndicator.endCapture(); complete(null, BridgeFailure("SCREENSHOT_UNAVAILABLE", "Screenshot is unavailable.")) } }
     }
@@ -921,7 +962,9 @@ class PhoneAccessibilityService : AccessibilityService() {
     private fun captureScreen(scope: WindowScope, generation: Long, complete: (JSONObject?, BridgeFailure?) -> Unit) {
         requireSession(generation)
         val epoch = uiEpoch
-        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+        requireSameWindow(scope, captureScope(windowScope()))
+        val byWindow = Build.VERSION.SDK_INT >= 34
+        val callback = object : TakeScreenshotCallback {
             override fun onSuccess(screenshot: ScreenshotResult) {
                 controlIndicator.endCapture()
                 val hardware = screenshot.hardwareBuffer
@@ -929,24 +972,25 @@ class PhoneAccessibilityService : AccessibilityService() {
                 try {
                     requireSession(generation)
                     if (epoch != uiEpoch) throw BridgeFailure("WINDOW_CHANGED", "Screen changed during capture. Observe again.")
-                    val after = windowScope()
+                    val after = captureScope(windowScope())
                     requireSameWindow(scope, after)
                     requireClearCrop(after)
                     source = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
                         ?: throw BridgeFailure("SCREENSHOT_UNAVAILABLE", "Android did not provide a readable screenshot.")
-                    if (source.width != scope.screenWidth || source.height != scope.screenHeight) {
+                    if (source.width != (if (byWindow) scope.appBounds.width() else scope.screenWidth) ||
+                        source.height != (if (byWindow) scope.appBounds.height() else scope.screenHeight)) {
                         throw BridgeFailure("WINDOW_CHANGED", "Display geometry changed. Observe again.")
                     }
                     val bitmap = source.copy(Bitmap.Config.ARGB_8888, false)
                         ?: throw BridgeFailure("SCREENSHOT_UNAVAILABLE", "Could not copy the screenshot.")
                     imageWorker.execute {
-                        val encoded = try { encodeScreenshot(bitmap, scope) } catch (_: Exception) { null }
+                        val encoded = try { encodeScreenshot(bitmap, scope, byWindow) } catch (_: Exception) { null }
                         finally { bitmap.recycle() }
                         BridgeSession.main.post {
                             try {
                                 requireSession(generation)
                                 if (epoch != uiEpoch) throw BridgeFailure("WINDOW_CHANGED", "Screen changed during capture. Observe again.")
-                                val latest = windowScope()
+                                val latest = captureScope(windowScope())
                                 requireSameWindow(scope, latest)
                                 requireClearCrop(latest)
                                 if (encoded == null) throw BridgeFailure("SCREENSHOT_UNAVAILABLE", "Screenshot could not be encoded within the size limit.")
@@ -972,15 +1016,22 @@ class PhoneAccessibilityService : AccessibilityService() {
                 controlIndicator.endCapture()
                 if (!BridgeSession.isOperationCurrent(generation)) {
                     complete(null, BridgeFailure("CONTROL_EXPIRED", "The control task ended during capture."))
-                } else complete(null, BridgeFailure("SCREENSHOT_UNAVAILABLE",
-                    "Android refused capture (secure content, capture rate, or display restriction)."))
+                } else complete(null, when (errorCode) {
+                    ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> BridgeFailure("SECURE_WINDOW", "Android protects this window. Continue on the phone. Do not retry capture.")
+                    ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> BridgeFailure("CAPTURE_RATE_LIMIT", "Wait a second before requesting another screenshot.")
+                    ERROR_TAKE_SCREENSHOT_INVALID_WINDOW -> BridgeFailure("WINDOW_CHANGED", "The window closed. Observe again.")
+                    else -> BridgeFailure("SCREENSHOT_UNAVAILABLE", "Android refused capture. Continue on the phone.")
+                })
             }
-        })
+        }
+        if (Build.VERSION.SDK_INT >= 34) takeScreenshotOfWindow(scope.windowId, mainExecutor, callback)
+        else takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, callback)
     }
 
-    private fun encodeScreenshot(source: Bitmap, scope: WindowScope): JSONObject {
+    private fun encodeScreenshot(source: Bitmap, scope: WindowScope, byWindow: Boolean): JSONObject {
         val crop = scope.bounds
-        val cropped = Bitmap.createBitmap(source, crop.left, crop.top, crop.width(), crop.height())
+        val cropped = Bitmap.createBitmap(source, crop.left - (if (byWindow) scope.appBounds.left else 0),
+            crop.top - (if (byWindow) scope.appBounds.top else 0), crop.width(), crop.height())
         var scaled: Bitmap? = null
         try {
             val factor = minOf(1.0, 1280.0 / max(cropped.width, cropped.height))
@@ -997,6 +1048,7 @@ class PhoneAccessibilityService : AccessibilityService() {
                 .put("screenWidth", scope.screenWidth).put("screenHeight", scope.screenHeight)
                 .put("cropLeft", crop.left).put("cropTop", crop.top)
                 .put("cropWidth", crop.width()).put("cropHeight", crop.height())
+                .apply { if (scope.excludedOverlays.isNotEmpty()) put("excludedOverlays", JSONArray(scope.excludedOverlays)) }
         } finally {
             if (scaled !== cropped && scaled !== source) scaled?.recycle()
             if (cropped !== source) cropped.recycle()

@@ -281,3 +281,37 @@ export async function observeCondition(client: AgentClient, condition: Condition
     message: lastObservationError ? `Waiting ended after the last observation returned ${lastObservationError.code}. Inspect lastError, let the app transition settle, then observe again. No action was retried.`
       : 'Condition was not observed. No action was retried.' };
 }
+
+/** Observe a local handoff without acquiring, injecting input, or returning other apps' content. */
+export async function waitForAppReturn(client: Pick<AgentClient, 'command' | 'waitForControl' | 'release'>,
+  taskHandle: string, expected: Condition, timeoutMs: number) {
+  let resumed = false;
+  const deadline = Date.now() + timeoutMs;
+  let lastCode = 'WAITING_FOR_APP';
+  try {
+    if (!expected.packageName || expected.absent) throw new AgentError('INVALID_PARAMS', 'Specify the original app and a positive condition.');
+    while (Date.now() < deadline) {
+      try {
+        const state = await client.command('state', {}, { taskHandle }, Math.max(1, deadline - Date.now()));
+        const { matched, evidence } = checkCondition(state, expected);
+        if (matched) {
+          resumed = true;
+          return { taskHandle, appVisible: true, evidence, selectionVerified: false,
+            resultMarkerMatched: !!(expected.text || expected.resourceId || expected.description),
+            instruction: 'Check the expected result in the app. Returning alone cannot distinguish selection from cancellation. Use fresh state and release control in finally.' };
+        }
+        lastCode = state.packageName === expected.packageName ? 'RESULT_NOT_OBSERVED' : 'WAITING_FOR_APP';
+      } catch (error) {
+        if (!(error instanceof AgentError)) throw error;
+        lastCode = error.code;
+        if (['CONTROL_QUEUED', 'LOCAL_INPUT_INTERRUPTED'].includes(error.code)) {
+          await client.waitForControl(taskHandle, Math.max(1, Math.min(5000, deadline - Date.now())));
+        } else if (!['PHOTO_PICKER_HANDOFF', 'NO_WINDOW', 'WINDOW_CHANGED', 'WINDOW_UNSAFE'].includes(error.code)) throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(600, deadline - Date.now()))));
+    }
+    throw new AgentError('RETURN_TIMEOUT', 'Expected app or result not observed. Check the phone before continuing. Do not repeat the selection.', 'unknown', { lastCode });
+  } finally {
+    if (!resumed) await client.release(taskHandle, 3000).catch(() => undefined);
+  }
+}

@@ -16,13 +16,15 @@ export async function until(check: () => boolean | Promise<boolean>, timeout = 8
 }
 
 // Counterpart to the Android transport. The simulated phone only echoes a label.
-export async function relayPeer(profile: RelayProfile, deviceId: string, label: string) {
+export async function relayPeer(profile: RelayProfile, deviceId: string, label: string, streaming = false) {
   const mac = (key: string | Buffer, value: string) => createHmac('sha256', key).update(value).digest();
   const iv = (seq: number) => { const b = Buffer.alloc(12); b.writeUInt32BE(seq, 8); return b; };
   const ws = new WebSocket(profile.device, {
     ...relayTlsOptions(), handshakeTimeout: 9000, perMessageDeflate: false,
     headers: { Authorization: 'Bearer ' + profile.room },
   });
+  const offers: Record<string,any>[] = [];
+  const frames: Record<string, any>[] = [];
   const events: string[] = [];
   try {
     await once(ws, 'open');
@@ -45,11 +47,13 @@ export async function relayPeer(profile: RelayProfile, deviceId: string, label: 
       const frame = Buffer.concat([dec.update(data.subarray(0, -16)), dec.final()]).toString();
       if (!frame.startsWith('M')) return;
       const request = JSON.parse(frame.slice(1));
+      if (request.type?.startsWith('file_')) { frames.push(request); return; }
+      if (request.method === 'file_offer') offers.push(request.params);
       events.push(request.method);
       send({ id: request.id, result: { phone: label } });
     });
-    send({type: 'hello', protocol: 2, device: label, deviceId, readOnly: false, capabilities: ['control_lease']});
-    return { ws, events };
+    send({type: 'hello', protocol: 2, device: label, deviceId, readOnly: false, capabilities: streaming ? ['control_lease', 'file_stream_v2'] : ['control_lease']});
+    return { ws, events, frames, offers, send };
   } catch (err) {
     ws.terminate(); throw err;
   }

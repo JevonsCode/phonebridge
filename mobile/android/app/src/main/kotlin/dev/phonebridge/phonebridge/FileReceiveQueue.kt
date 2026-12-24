@@ -2,7 +2,7 @@ package dev.phonebridge.phonebridge
 
 /** Main-thread FIFO. A transfer's identity fences callbacks from a disconnected source. */
 class FileReceiveQueue(initialAutoReceiveEnabled: Boolean = true) {
-    private data class Offer(val id: String, val generation: Long)
+    private data class Offer(val id: String, val generation: Long, val accepted: Boolean)
     class Transfer internal constructor(val id: String, val generation: Long)
 
     private var automatic = initialAutoReceiveEnabled
@@ -23,13 +23,13 @@ class FileReceiveQueue(initialAutoReceiveEnabled: Boolean = true) {
         automatic = enabled
     }
 
-    fun offer(id: String, generation: Long) {
+    fun offer(id: String, generation: Long, accepted: Boolean = false) {
         require(active?.id != id && pending.none { it.id == id }) { "Duplicate file offer." }
-        pending.add(Offer(id, generation))
+        pending.add(Offer(id, generation, accepted))
     }
 
-    fun nextAutomatic(): Transfer? = if (autoReceiveEnabled && active == null) {
-        pending.firstOrNull()?.let { receive(it.id) }
+    fun nextAutomatic(): Transfer? = if (active == null) {
+        pending.firstOrNull { autoReceiveEnabled || it.accepted }?.let { receive(it.id) }
     } else null
 
     /** Manual reception stays available when automatic reception is disabled. */

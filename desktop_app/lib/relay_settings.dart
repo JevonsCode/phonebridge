@@ -202,8 +202,8 @@ class _RelaySettingsState extends State<RelaySettings> {
         else
           Text(
             t(
-              '每台手机使用独立房间。先在中继端授权房间 ID，再让对应手机扫码。请保持电脑应用运行。中继不支持文件传输。',
-              'Use one room per phone. Allow each room ID on the relay, then scan its QR. Keep this app running. File transfers require a direct connection.',
+              '每台手机使用独立房间。先在中继端授权房间 ID，再让对应手机扫码。请保持电脑应用运行。新版安卓端可接收最大 1 GiB 的文件。',
+              'Use one room per phone. Allow each room ID on the relay, then scan its QR. Keep this app running. Updated Android phones can receive files up to 1 GiB.',
             ),
           ),
         const SizedBox(height: 14),

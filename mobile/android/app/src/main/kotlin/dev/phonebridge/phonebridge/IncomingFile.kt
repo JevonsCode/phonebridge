@@ -19,7 +19,7 @@ data class IncomingFile(val id: String, val name: String, val mimeType: String, 
         require(count == size && digest.digest().joinToString("") { "%02x".format(it) } == sha256) { "File size or checksum did not match." }
     }
     companion object {
-        const val MAX_BYTES = 50L * 1024 * 1024
+        const val MAX_BYTES = 1024L * 1024 * 1024
         fun parse(value: JSONObject): IncomingFile {
             require(value.keys().asSequence().toSet() == setOf("id", "name", "mimeType", "size", "sha256"))
             val id = value.get("id") as String

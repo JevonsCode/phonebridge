@@ -32,7 +32,7 @@ object BridgeSession {
     var service: PhoneAccessibilityService? = null
         private set
     private data class Transport(val id: String, var record: TrustedPairing, val serial: Long,
-        var socket: WebSocket? = null, var client: OkHttpClient? = null,
+        var socket: WebSocket? = null, var fileChannel: RelayFileChannel? = null, var client: OkHttpClient? = null,
         var tailnetProbe: okhttp3.Call? = null, var network: Network? = null,
         var peerPhoneCount: Int = 1, var viaTailnet: Boolean = false,
         var connected: Boolean = false, var connecting: Boolean = false,
@@ -320,16 +320,22 @@ object BridgeSession {
     }
     fun isAllowed(packageName: String): Boolean = packageName in (execution?.record?.packages ?: computers.active?.pairing?.packages ?: emptyList())
     fun fileSource(): FileInbox.Source = sourceFor(selectedTransport())
-    private fun sourceFor(t: Transport?): FileInbox.Source {
+    private fun sourceFor(t: Transport?, streaming: Boolean = false): FileInbox.Source {
         require(t?.connected == true && t.socket != null) { "请先连接电脑" }
-        if (EndpointPolicy.isRelay(t!!.record.endpoint)) throw BridgeFailure("UNSUPPORTED", "Relay connections do not support file transfer.")
+        val viaRelay = t!!.socket is RelaySocket
+        if (streaming) {
+            val channel = t.fileChannel ?: throw BridgeFailure("UNSUPPORTED", "Reconnect before receiving a file.")
+            val saved = entry(t.id) ?: throw BridgeFailure("UNSUPPORTED", "Pair this computer before receiving a file.")
+            return FileInbox.Source("", "", saved.name, t.serial, saved.id, saved.systemName, channel, viaRelay, t.record.registrationId)
+        }
+        if (viaRelay) throw BridgeFailure("UNSUPPORTED", "This operation requires a direct connection or updated streaming support.")
         val request = t.socket!!.request()
         val url = request.url.newBuilder().encodedPath("/").query(null).fragment(null).build()
         return FileInbox.Source(url.toString().trimEnd('/'), request.header("Authorization")!!,
             entry(t.id)?.name ?: url.host, t.serial, entry(t.id)?.id.orEmpty(), entry(t.id)?.systemName.orEmpty())
     }
     fun isFileSourceCurrent(sourceGeneration: Long): Boolean = transports.values.any { it.serial == sourceGeneration && it.connected }
-    fun offerFile(params: JSONObject): Map<String, Any> = fileInbox!!.offer(params, sourceFor(execution?.transport))
+    fun offerFile(params: JSONObject): Map<String, Any> = fileInbox!!.offer(params, sourceFor(execution?.transport, params.has("streamKey")))
 
     private fun validatePairing(record: TrustedPairing) {
         EndpointPolicy.validate(record.endpoint, record.allowInsecureLocal)
@@ -523,6 +529,7 @@ object BridgeSession {
         if (enabled) requireReady()
         updateTrust { store!!.update(id, c.pairing.copy(resumeAllowed = enabled)) }
         if (enabled) ensureTransport(id, entry(id)!!.pairing) else {
+            fileInbox?.abandonInterrupted(id)
             cancelDiscovery(id)
             control.revoke(id); authorityChanged()
             transports[id]?.let { close(it) }
@@ -550,6 +557,7 @@ object BridgeSession {
     }
     fun forgetComputer(id: String) {
         require(entry(id) != null) { "Unknown computer." }
+        fileInbox?.abandonInterrupted(id)
         stopPresence(id)
         cancelDiscovery(id)
         transports[id]?.let { close(it); transports.remove(id) }
@@ -559,6 +567,7 @@ object BridgeSession {
     fun forgetSavedConnection() { computers.activeId?.let { forgetComputer(it) } }
     /** Global owner Stop preserves every credential and pauses every independent transport. */
     fun disconnect(error: String = "") {
+        fileInbox?.abandonInterrupted()
         computers.entries.forEach { stopPresence(it.id) }
         cancelAllDiscoveries()
         control.clear(); authorityChanged()
@@ -737,8 +746,19 @@ object BridgeSession {
                 t.negotiatedV2 = response.header("X-PhoneBridge-Protocol") == "2"
                 if (t.negotiatedV2) hello.put("protocol", 2).put("deviceId", deviceId)
                     .put("device", Build.MODEL).put("capabilities", JSONArray(listOf("multi_device", "control_lease", "control_queue", "element_actions", "state_v2", "display_awake", "clipboard", "selectors", "image_coordinates", "text_actions", "control_renew", "phone_count")))
+                if (t.negotiatedV2 && entry(t.id) != null) {
+                    t.fileChannel = RelayFileChannel { frame ->
+                        main.post {
+                            if (current(t) && t.connected && t.socket === ws && !ws.send(frame.toString())) t.fileChannel?.close()
+                        }
+                    }
+                    hello.getJSONArray("capabilities").put("file_stream_v2")
+                }
                 if (t.negotiatedV2 && response.header("X-PhoneBridge-Device-Management") == "1" && t.record.registrationId.isNotEmpty()) hello.put("registrationId", t.record.registrationId)
-                if (!ws.send(hello.toString())) lost(t, "Connection was interrupted.") else { sendStatus(t); showNotification() }
+                if (!ws.send(hello.toString())) lost(t, "Connection was interrupted.") else {
+                    sendStatus(t); showNotification()
+                    if (t.fileChannel != null) fileInbox?.reconnected(sourceFor(t, true))
+                }
             } }
             override fun onMessage(ws: WebSocket, text: String) { main.post {
                 if (!current(t) || t.socket !== ws) return@post
@@ -842,7 +862,7 @@ object BridgeSession {
             // The USB route failed or was unplugged; fall back to the saved network route at once.
             usbHints.forget(t.record.token); t.retryAttempt = 0
         }
-        close(t, error); discoverComputer(t); scheduleReconnect(t)
+        close(t, error, interrupted = true); discoverComputer(t); scheduleReconnect(t)
         checkPresence(t.id)
     }
     private fun pause(t: Transport, error: String) {
@@ -853,7 +873,7 @@ object BridgeSession {
         close(t, error)
         entry(t.id)?.let { c -> updateTrust { store!!.update(t.id, c.pairing.copy(resumeAllowed = false)) } }
     }
-    private fun close(t: Transport, error: String = "") {
+    private fun close(t: Transport, error: String = "", interrupted: Boolean = false) {
         t.tailnetProbe?.cancel(); t.tailnetProbe = null
         control.disconnect(t.id, t.serial)
         if (execution?.transport === t) execution?.invalidated = true
@@ -863,7 +883,8 @@ object BridgeSession {
         t.connectTimeout?.let { main.removeCallbacks(it) }; t.connectTimeout = null
         val old = t.socket; t.socket = null; old?.cancel()
         t.client?.connectionPool?.evictAll(); t.client?.dispatcher?.executorService?.shutdown(); t.client = null
-        fileInbox?.disconnected(t.serial)
+        t.fileChannel?.close(); t.fileChannel = null
+        fileInbox?.disconnected(t.serial, interrupted)
         showNotification()
     }
     private fun authorityChanged() {
@@ -888,6 +909,11 @@ object BridgeSession {
     private fun receive(t: Transport, text: String) {
         if (!t.connected) return
         val request = try { JSONObject(text) } catch (_: Exception) { pause(t, "Invalid command format."); return }
+        if (t.fileChannel != null && !request.has("method") && request.optString("type") in setOf("file_chunk", "file_error", "file_ack", "file_ready", "file_cancel")) {
+            if (request.optString("type") == "file_cancel") fileInbox?.cancelFromComputer(request.optString("id"), t.serial)
+            else t.fileChannel?.onFrame(request)
+            return
+        }
         if (t.negotiatedV2 && request.optString("type") == "phone_count" && !request.has("method")) {
             t.peerPhoneCount = request.optInt("count", 1).coerceIn(1, 64)
             broadcastStatus()

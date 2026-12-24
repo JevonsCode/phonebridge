@@ -340,6 +340,10 @@ const _english = <String, String>{
   '图片和视频可保存到相册，其他文件保存在下载/PhoneBridge。':
       'Images and videos can be saved to the gallery. Other files are saved in Downloads/PhoneBridge.',
   '等待自动接收': 'Waiting for automatic reception',
+  '取消传输': 'Cancel transfer',
+  '传输已取消': 'Transfer cancelled',
+  '等待重连后续传': 'Waiting to reconnect and resume',
+  '正在保存文件': 'Saving file',
   '已保存到相册': 'Saved to gallery',
   '已保存到下载/PhoneBridge': 'Saved to Downloads/PhoneBridge',
   '有效至': 'Available until',

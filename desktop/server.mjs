@@ -130,7 +130,7 @@ export async function createDashboard({ config, token, relayFile, iphoneFactory,
       if (req.method === 'GET' && req.url === `${base}/ping`) { send(200, { client: 'phonebridge-desktop', pid: process.pid, clientIdentity }); return; }
       if (req.method === 'GET' && req.url === `${base}/status`) {
         let current; try { current = await status(); } catch { current = { connected: false, unavailable: true }; }
-        const devices = Array.isArray(current.devices) ? current.devices.map(({ id, name, modelName, paused, preferred, viaRelay, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, waitingCount, transfer }) => ({ id, name, modelName, paused, preferred, viaRelay, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, ...(Number.isInteger(waitingCount) && waitingCount >= 0 && waitingCount <= 64 ? { waitingCount } : {}), ...(transfer ? { transfer: { name: transfer.name, state: transfer.state, size: transfer.size, mimeType: transfer.mimeType } } : {}) })) : [];
+        const devices = Array.isArray(current.devices) ? current.devices.map(({ id, name, modelName, paused, preferred, viaRelay, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, waitingCount, transfer }) => ({ id, name, modelName, paused, preferred, viaRelay, connected, protocol, capabilities, busy, readOnly, connectionId, controlling, controlOwnerName, ...(Number.isInteger(waitingCount) && waitingCount >= 0 && waitingCount <= 64 ? { waitingCount } : {}), ...(transfer ? { transfer: { id:transfer.id, name:transfer.name, state:transfer.state, size:transfer.size, transferred:transfer.transferred, location:transfer.location, mimeType:transfer.mimeType } } : {}) })) : [];
         const usb = await usbStatus(config, token);
         const relayStatus = relay?.status;
         send(200, { connected: current.connected, devices, usb, transfer: current.transfer, unavailable: !!current.unavailable, address: config.hostAddress, port: config.port, networks: networks().map(a => ({ name: a.name, address: a.address })), qr: await (relay?.qr() ?? qr()), relay: relayStatus, iphone: iphone?.status, mcpConfiguration:mcpConfiguration?.(), name: process.env.COMPUTERNAME ?? hostname(), error: startupError?.() }); return;
@@ -186,6 +186,17 @@ export async function createDashboard({ config, token, relayFile, iphoneFactory,
       if (req.method === 'POST' && req.url === `${base}/start`) { req.resume(); await startService(); send(200, { ok: true }); return; }
       if (allowLan && req.method === 'POST' && req.url === `${base}/allow-lan`) { req.resume(); await allowLan(); send(200, { ok: true }); return; }
       if (testShutdown && req.method === 'POST' && req.url === `${base}/shutdown`) { req.resume(); send(200,{ok:true}); setImmediate(testShutdown); return; }
+      if (req.method === 'POST' && req.url === base + '/cancel-file') {
+        let body = '';
+        for await (const part of req) { body += part; if (body.length > 1024) throw new Error('Request too large'); }
+        requireLocalAddress(config.hostAddress);
+        const response = await fetch('http://' + config.hostAddress + ':' + config.port + '/cancel-file', {
+          method:'POST', headers:{ Authorization:'Bearer ' + token, 'Content-Type':'application/json' }, body,
+          redirect:'error', signal:AbortSignal.timeout(5000),
+        });
+        if (!response.ok) throw new Error('Transfer ended. Check the receipt.');
+        send(200, {ok:true}); return;
+      }
       if (req.method === 'POST' && req.url === `${base}/send-file`) {
         let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 8192) throw new Error('Request too large'); }
         const { path, deviceId, connectionId } = JSON.parse(body);

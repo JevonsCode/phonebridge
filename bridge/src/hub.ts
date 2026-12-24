@@ -8,12 +8,12 @@ import { hello2Schema, BridgeError, commandTimeoutMs, parseCommand, validateToke
 import { FileOperationJournal, auditQuerySchema, historyQuerySchema, journalErrorCode, operationParams, type OperationJournal, type OperationRecord } from './operation-journal.js';
 
 import { PhoneDirectory } from './phone-directory.js';
-import { FileTransferSlot, fileMetadataSchema } from './file-transfer.js';
+import { LEGACY_FILE_BYTES, FileTransferSlot, fileMetadataSchema } from './file-transfer.js';
 
 type Options = { token: string; host?: string; port?: number; allowLan?: boolean; timeoutMs?: number; heartbeatIntervalMs?: number; tls?: { cert: Buffer; key: Buffer }; journal?: OperationJournal; publicEndpoint?: string; phoneDirectory?: PhoneDirectory; phoneDirectoryPath?: string };
 export type Routing = { deviceId?: string; controlId?: string; connectionId?: string };
 type DisconnectReason = 'SOCKET_CLOSED' | 'SOCKET_ABNORMAL_CLOSE' | 'SOCKET_ERROR' | 'HEARTBEAT_TIMEOUT' | 'COMMAND_TIMEOUT' | 'SEND_FAILED' | 'PROTOCOL_ERROR' | 'HUB_SHUTDOWN' | 'JOURNAL_UNAVAILABLE' | 'OWNER_DISCONNECTED' | 'OWNER_REMOVED';
-type Device = { viaRelay: boolean; id: string; name: string; protocol: number; capabilities: string[]; readOnly: boolean; controlling: boolean; controlOwnerName: string; waitingCount: number; connectionId: string; ws?: WebSocket; ready: boolean; heartbeat: Heartbeat; lastSeenAt: string; lastComputerEndpoint: string; lastDisconnectedAt?: string; lastDisconnectReason?: DisconnectReason; pending?: Pending; dispatching: boolean; managementPending: Map<string, Pending>; managementDispatching: number; controlEvents: Map<string, CachedControlEvent>; controlEventSequence: number; controlWaiters: Set<ControlWaiter>; eventTail: Promise<void>; eventWrites: number; files: FileTransferSlot };
+type Device = { registrationId?: string; viaRelay: boolean; id: string; name: string; protocol: number; capabilities: string[]; readOnly: boolean; controlling: boolean; controlOwnerName: string; waitingCount: number; connectionId: string; ws?: WebSocket; ready: boolean; heartbeat: Heartbeat; lastSeenAt: string; lastComputerEndpoint: string; lastDisconnectedAt?: string; lastDisconnectReason?: DisconnectReason; pending?: Pending; dispatching: boolean; managementPending: Map<string, Pending>; managementDispatching: number; controlEvents: Map<string, CachedControlEvent>; controlEventSequence: number; controlWaiters: Set<ControlWaiter>; eventTail: Promise<void>; eventWrites: number; files: FileTransferSlot };
 type Pending = { id: string; resolve: (reply: Reply) => void; reject: (error: BridgeError) => void; timer: NodeJS.Timeout };
 type ControlWaiter = { controlId: string; event: (event: ControlEvent) => void; reject: (error: BridgeError) => void };
 const responseSchema = z.object({ id: z.string().max(100), result: z.record(z.string(), z.unknown()).optional(), error: z.object({ code: z.string().max(100), message: z.string().max(500), details: z.record(z.string(), z.unknown()).optional() }).strict().optional() }).strict().refine(r => (r.result !== undefined) !== (r.error !== undefined));
@@ -45,7 +45,7 @@ export class PhoneHub {
     const host = options.host ?? '127.0.0.1';
     if (!['127.0.0.1', '::1', 'localhost'].includes(host) && !options.allowLan) throw new Error('Non-loopback bind requires --allow-lan. Prefer a trusted network or TLS.');
     this.server = options.tls ? https.createServer(options.tls, (q, s) => void this.handle(q, s)) : http.createServer((q, s) => void this.handle(q, s));
-    this.server.requestTimeout = 60000;
+    this.server.requestTimeout = 300000;
     this.server.headersTimeout = 5000;
     this.wss.on('headers', headers => headers.push('X-PhoneBridge-Protocol: 2', 'X-PhoneBridge-Device-Management: 1',
       `X-PhoneBridge-System: ${process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : process.platform === 'linux' ? 'Linux' : 'Other'}`));
@@ -86,9 +86,9 @@ export class PhoneHub {
         if (action === 'select') this.selectDevice(id);
         this.phones.update(id, action, name);
         const device = this.devices.get(id);
+        if (device && (action === 'disconnect' || action === 'delete')) device.files.clear();
         if (device?.ws && (action === 'disconnect' || action === 'delete')) {
           this.recordDisconnect(device, device.ws, action === 'delete' ? 'OWNER_REMOVED' : 'OWNER_DISCONNECTED');
-          device.files.clear();
           this.rejectControlWaiters(device, new BridgeError('DISCONNECTED', 'Connection ended by the computer owner.', 503));
           this.rejectPending(device, new BridgeError('DISCONNECTED', 'Connection ended by the computer owner.', 503));
           device.ws.close(action === 'delete' ? 4004 : 4003, action === 'delete' ? 'Pair again to reconnect' : 'Paused by computer owner');
@@ -116,6 +116,18 @@ export class PhoneHub {
       }
       return;
     }
+    if (req.method === 'POST' && endpoint.pathname === '/cancel-file') {
+      try {
+        const body = z.object({ deviceId: z.string().min(1).max(120), transferId: z.string().uuid() }).strict().parse(await this.readJsonBody(req, 1024));
+        const device = this.devices.get(body.deviceId);
+        if (!device || !device.files.cancel(body.transferId)) throw new Error('Not cancellable');
+        if (device.ws?.readyState === WebSocket.OPEN) device.ws.send(JSON.stringify({type:'file_cancel',id:body.transferId}));
+        this.respond(res, 200, {transfer:device.files.status()});
+      } catch {
+        this.respond(res, 409, this.errorBody(new BridgeError('FILE_UNAVAILABLE', 'Transfer is no longer cancellable. Verify current receipt.', 409)));
+      }
+      return;
+    }
     if (endpoint.pathname === '/files' || /^\/files\/[a-f0-9-]{36}(?:\/received)?$/.test(endpoint.pathname)) {
       let offeredId: string | undefined;
       let target: Device | undefined;
@@ -127,17 +139,22 @@ export class PhoneHub {
           const encoded = req.headers['x-phonebridge-file'];
           if (typeof encoded !== 'string' || encoded.length > 4096) throw new BridgeError('INVALID_FILE', 'Missing file metadata.');
           const metadata = fileMetadataSchema.safeParse(JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')));
-          if (!metadata.success || req.headers['content-type'] !== 'application/octet-stream' || Number(req.headers['content-length']) !== metadata.data.size) throw new BridgeError('INVALID_FILE', 'Invalid file metadata or size. Maximum 50 MiB.');
-          const offer = await target.files.upload(metadata.data, req);
+          if (!metadata.success || req.headers['content-type'] !== 'application/octet-stream' || Number(req.headers['content-length']) !== metadata.data.size) throw new BridgeError('INVALID_FILE', 'Invalid file metadata or size. Maximum 1 GiB.');
+          const stream = target.capabilities.includes('file_stream_v2');
+          if (!stream && target.viaRelay) throw new BridgeError('UNSUPPORTED', 'Update PhoneBridge on the phone for encrypted file transfers.');
+          if (!stream && metadata.data.size > LEGACY_FILE_BYTES) throw new BridgeError('INVALID_FILE', 'Older phones accept up to 50 MiB. Update both ends for 1 GiB transfers.');
+          const offer = await target.files.upload(metadata.data, req, stream);
           offeredId = offer.id;
           if (!this.online(target) || target.ws !== phone) throw new BridgeError('DISCONNECTED', 'Phone disconnected during upload.', 503);
           const reply = await this.command('file_offer', offer, { ...routing, deviceId: target.id, connectionId: target.connectionId });
           if (reply.error) throw new BridgeError(reply.error.code, reply.error.message, 409, reply.error.details);
-          this.respond(res, 201, { transfer: target.files.status(), ...(typeof reply.result?.autoReceiveEnabled === 'boolean' ? { autoReceiveEnabled: reply.result.autoReceiveEnabled } : {}), ...(typeof reply.result?.state === 'string' ? { phoneState: reply.result.state } : {}) });
+          const transfer = target.files.status();
+          if (transfer?.id !== offeredId) throw new BridgeError('FILE_UNAVAILABLE', 'The transfer changed. Check receipt on the phone before retrying.', 409);
+          this.respond(res, 201, { transfer, ...(typeof reply.result?.autoReceiveEnabled === 'boolean' ? { autoReceiveEnabled: reply.result.autoReceiveEnabled } : {}), ...(typeof reply.result?.state === 'string' ? { phoneState: reply.result.state } : {}) });
         } else {
           const id = endpoint.pathname.split('/')[2]!;
           target = [...this.devices.values()].find(d => d.files.status()?.id === id);
-          if (!target) throw new BridgeError('FILE_UNAVAILABLE', 'File is no longer available.', 404);
+          if (!target || target.viaRelay || target.files.streaming) throw new BridgeError('FILE_UNAVAILABLE', 'File is no longer available.', 404);
           if (req.method === 'GET' && !endpoint.pathname.endsWith('/received')) {
             if (!this.online(target)) throw new BridgeError('FILE_UNAVAILABLE', 'File is no longer available.', 409);
             const bytes = target.files.download(id);
@@ -192,6 +209,7 @@ export class PhoneHub {
       if (!req.headers['content-type']?.startsWith('application/json')) throw new BridgeError('CONTENT_TYPE', 'Use application/json.', 415);
       const value = await this.readJsonBody(req, 32768);
       const command = parseCommand(value);
+      if (command.method === 'file_offer') throw new BridgeError('INVALID_PARAMS', 'File offers must originate from a selected upload.');
       this.respond(res, 200, await this.command(command.method, command.params, command));
     } catch (error) {
       const e = error instanceof BridgeError ? error : new BridgeError('INTERNAL', 'Bridge request failed.', 500);
@@ -373,12 +391,26 @@ export class PhoneHub {
           if (existing && (existing.ws || existing.dispatching || existing.pending || existing.managementDispatching)) { ws.close(1008, 'Device already connected'); return; }
           const mode = this.phones.remember(id, hello.device ?? 'Phone', hello.protocol === 2 ? hello.registrationId : undefined);
           if (mode !== 'allowed') { clearTimeout(helloTimeout); ws.close(mode === 'removed' ? 4004 : 4003, mode === 'removed' ? 'Pair again to reconnect' : 'Paused by computer owner'); return; }
-          device = { viaRelay, id, name: hello.device ?? 'Phone', protocol: hello.protocol, capabilities: hello.protocol === 2 ? hello.capabilities : [], readOnly: hello.readOnly ?? false, controlling: false, controlOwnerName: '', waitingCount: 0, connectionId: randomUUID(), ws, ready: true, heartbeat: new Heartbeat(), lastSeenAt: new Date().toISOString(), lastComputerEndpoint: this.publicEndpoint(),
+          const registrationId = hello.protocol === 2 ? hello.registrationId : undefined;
+          const resume = existing?.files.streaming && existing.registrationId === registrationId &&
+            existing.viaRelay === viaRelay && hello.protocol === 2 && hello.capabilities.includes('file_stream_v2');
+          if (!resume) existing?.files.clear();
+          device = { registrationId, viaRelay, id, name: hello.device ?? 'Phone', protocol: hello.protocol, capabilities: hello.protocol === 2 ? hello.capabilities : [], readOnly: hello.readOnly ?? false, controlling: false, controlOwnerName: '', waitingCount: 0, connectionId: randomUUID(), ws, ready: true, heartbeat: new Heartbeat(), lastSeenAt: new Date().toISOString(), lastComputerEndpoint: this.publicEndpoint(),
             ...(existing?.lastDisconnectedAt ? { lastDisconnectedAt: existing.lastDisconnectedAt, lastDisconnectReason: existing.lastDisconnectReason } : {}),
-            dispatching: false, managementPending: new Map(), managementDispatching: 0, controlEvents: new Map(), controlEventSequence: 0, controlWaiters: new Set(), eventTail: Promise.resolve(), eventWrites: 0, files: new FileTransferSlot() };
+            dispatching: false, managementPending: new Map(), managementDispatching: 0, controlEvents: new Map(), controlEventSequence: 0, controlWaiters: new Set(), eventTail: Promise.resolve(), eventWrites: 0, files: resume ? existing!.files : new FileTransferSlot() };
           this.devices.set(id, device); clearTimeout(helloTimeout); return;
         }
         if (device.ws !== ws || !device.ready) return;
+        if (device.capabilities.includes('file_stream_v2') && typeof value === 'object' && value !== null &&
+            'type' in value && (value.type === 'file_pull' || value.type === 'file_commit' || value.type === 'file_receipt')) {
+          void device.files.streamFrame(value, frame => {
+            if (ws.readyState !== WebSocket.OPEN) return;
+            if (ws.bufferedAmount > 2 * 1024 * 1024) return ws.terminate();
+            ws.send(JSON.stringify(frame));
+          }).catch(() => ws.close(1008, 'Invalid file frame'));
+          device.lastSeenAt = new Date().toISOString();
+          return;
+        }
         if (device.protocol === 2 && typeof value === 'object' && value !== null && 'type' in value && value.type === 'status') {
           const status = statusSchema.parse(value);
           device.lastSeenAt = new Date().toISOString();
@@ -401,7 +433,7 @@ export class PhoneHub {
       clearTimeout(helloTimeout);
       if (!device || device.ws !== ws) return;
       this.recordDisconnect(device, ws, code === 1006 ? 'SOCKET_ABNORMAL_CLOSE' : 'SOCKET_CLOSED');
-      device.ws = undefined; device.ready = false; device.controlling = false; device.controlOwnerName = ''; device.waitingCount = 0; device.controlEvents.clear(); device.files.clear();
+      device.ws = undefined; device.ready = false; device.controlling = false; device.controlOwnerName = ''; device.waitingCount = 0; device.controlEvents.clear(); device.files.disconnect();
       this.rejectControlWaiters(device, new BridgeError('DISCONNECTED', 'The phone connection closed while waiting for control.', 503, this.diagnostics()));
       this.rejectPending(device, new BridgeError('DISCONNECTED', 'Phone disconnected. Action outcome may be unknown; observe before trying again.', 503, this.diagnostics()));
     });

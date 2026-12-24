@@ -693,6 +693,11 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                 devices.where((d) => d.connected).length == 1
             ? s?.transfer
             : null);
+    final bytes = transfer?['transferred'];
+    final total = transfer?['size'];
+    final fraction = bytes is int && total is int && total > 0
+        ? (bytes / total).clamp(0.0, 1.0)
+        : null;
     String deviceLabel(DesktopDevice device) =>
         devices.where((d) => d.displayName == device.displayName).length > 1
         ? '${device.displayName} (${device.id.length > 8 ? device.id.substring(0, 8) : device.id})'
@@ -976,10 +981,15 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
               label(t('发送文件到手机', 'Send a file to your phone')),
               const SizedBox(height: 10),
               Text(
-                t(
-                  '选择图片或文件，手机接收后可分享给微信、WhatsApp 等应用。每次一个文件，最大 50 MB。',
-                  'Choose an image or file. Receive it on your phone, then share to WeChat, WhatsApp or another app. One file at a time, up to 50 MB.',
-                ),
+                selectedDevice != null && !selectedDevice.fileStreaming
+                    ? t(
+                        '此手机单次最多接收 50 MiB，更新手机端可传 1 GiB。',
+                        'This phone accepts up to 50 MiB. Update the phone app for 1 GiB.',
+                      )
+                    : t(
+                        '每次一个文件，最大 1 GiB。断网后 10 分钟内重连可续传。',
+                        'One file up to 1 GiB. Reconnect within 10 minutes to resume.',
+                      ),
               ),
               const SizedBox(height: 16),
               ConstrainedBox(
@@ -1074,6 +1084,8 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                         c.mutating ||
                         choosingFile ||
                         [
+                          'interrupted',
+                          'saving',
                           'uploading',
                           'pending',
                           'receiving',
@@ -1100,6 +1112,11 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                     '等待手机接收 · 请打开手机 PhoneBridge',
                     'Waiting for receipt · Open PhoneBridge on your phone',
                   ),
+                  'interrupted' => t(
+                    '等手机重连后续传',
+                    'Waiting for reconnection to resume',
+                  ),
+                  'saving' => t('校验通过，正在保存', 'Verified. Saving on phone'),
                   'receiving' => t(
                     '手机正在接收并校验',
                     'Phone is receiving and verifying',
@@ -1113,16 +1130,45 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                     '文件已过期，请重新选择发送',
                     'Expired. Choose the file again to send.',
                   ),
-                  'cancelled' => t(
-                    '连接已中断，请确认手机状态',
-                    'Connection interrupted. Check the phone.',
-                  ),
-                  'uploading' => t('正在传输…', 'Uploading…'),
+                  'cancelled' => t('传输已取消', 'Transfer cancelled.'),
+                  'uploading' => t('正在准备文件…', 'Preparing file…'),
                   _ => t(
                     '传输失败，请确认手机状态后重试',
                     'Transfer failed. Check the phone before retrying.',
                   ),
                 }, style: const TextStyle(fontSize: 12)),
+                if (fraction != null &&
+                    [
+                      'receiving',
+                      'interrupted',
+                      'uploading',
+                    ].contains(transfer['state']))
+                  Row(
+                    children: [
+                      Expanded(child: LinearProgressIndicator(value: fraction)),
+                      const SizedBox(width: 10),
+                      Text((fraction * 100).floor().toString() + '%'),
+                    ],
+                  ),
+                if (selectedDevice?.fileStreaming == true &&
+                    transfer['id'] is String &&
+                    [
+                      'pending',
+                      'receiving',
+                      'interrupted',
+                      'uploading',
+                    ].contains(transfer['state']))
+                  TextButton.icon(
+                    key: const Key('cancel-transfer'),
+                    icon: const Icon(Icons.close, size: 16),
+                    label: Text(t('取消传输', 'Cancel transfer')),
+                    onPressed: c.mutating
+                        ? null
+                        : () => c.mutate('cancel-file', {
+                            'deviceId': selectedDevice!.id,
+                            'transferId': transfer['id'],
+                          }),
+                  ),
               ],
               if (fileError != null)
                 Text(

@@ -189,6 +189,7 @@ test(`MCP stdio discovers tools and returns state/image/error through real hub (
   const list = await client.listTools(); assert.ok(list.tools.length >= 11);
   assert.equal(list.tools.find(x => x.name === 'phone_state')?.annotations?.readOnlyHint, true);
   assert.ok(list.tools.some(x => x.name === 'phone_send_file'));
+  assert.ok(list.tools.some(x => x.name === 'phone_wait_for_app_return'));
   assert.ok(!list.tools.some(x => x.name === 'phone_file_offer'));
   const historyTool = list.tools.find(x => x.name === 'phone_operation_history');
   assert.equal(historyTool?.annotations?.readOnlyHint, true);
@@ -216,6 +217,8 @@ test(`MCP stdio discovers tools and returns state/image/error through real hub (
 
 test('screenshots validate real JPEG data, dimensions, decoded byte limit, and crop bounds', () => {
   assert.equal(validateScreenshot(validScreenshot).width, 1);
+  assert.deepEqual(validateScreenshot({ ...validScreenshot, excludedOverlays: ['toast'] }).excludedOverlays, ['toast']);
+  assert.throws(() => validateScreenshot({ ...validScreenshot, excludedOverlays: ['unknown'] }));
   for (const overrides of [
     { data: '' }, { data: '/9j/2Q==' }, { width: 0 }, { height: -1 },
     { cropLeft: 101 }, { cropTop: 30 }, { cropWidth: undefined },

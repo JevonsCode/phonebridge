@@ -4,7 +4,13 @@
 
 让 AI 助手在你授权的手机应用里查看界面、截图、点击、滑动和输入。Android 支持 Windows 和 Mac，iPhone 和 iPad 测试需要 Mac 和 Xcode。
 
-[官方网站](https://jevonscode.github.io/phonebridge/) · [English website](https://jevonscode.github.io/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.12.4/phonebridge-0.12.4-windows-setup.exe) · [下载 Mac 客户端](https://jevonscode.github.io/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.12.2/phonebridge-0.12.2-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
+[官方网站](https://jevonscode.github.io/phonebridge/) · [English website](https://jevonscode.github.io/phonebridge/en/) · [下载 Windows 客户端](https://github.com/JevonsCode/phonebridge/releases/download/desktop-v0.13.0/phonebridge-0.13.0-windows-setup.exe) · [下载 Mac 客户端](https://jevonscode.github.io/phonebridge/#mac-downloads) · [下载 Android APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.13.0/phonebridge-0.13.0-arm64.apk) · [用 Obtainium 跟踪更新](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.phonebridge.phonebridge%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FJevonsCode%2Fphonebridge%22%2C%22author%22%3A%22JevonsCode%22%2C%22name%22%3A%22PhoneBridge%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%7D%22%7D) · [反馈问题](https://github.com/JevonsCode/phonebridge/issues)
+
+## 桌面版和安卓版 0.13.0 更新
+
+电脑和安卓手机都升级到 0.13.0 后，可通过局域网或中继加密发送图片、视频、文档等文件到手机，单个文件最大 1 GiB。手机仍按原有授权接收。传输时可查看进度，保存前可取消。
+
+断网后保持两端应用运行，10 分钟内用原配对和原连接方式重连，即可从已接收的位置继续传输。
 
 ## 桌面版 0.12.4 更新
 
@@ -31,7 +37,7 @@
 - **扫码与设备列表**。配对码内容不变时保持静止，更新时平滑切换，限时码显示剩余进度。安卓设备卡片统一高度，区分局域网和中继，连接指示点来回闪动。
 - **连接条件**。默认使用局域网。实验性中继需要两端都能访问同一入口。[iPhone 和 iPad 测试](docs/iphone.md) 仍需 Mac、Xcode 和可达的设备。
 
-[桌面版 0.12.4](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.12.4) · [安卓版 0.12.2](https://github.com/JevonsCode/phonebridge/releases/tag/v0.12.2)
+[桌面版 0.13.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.13.0) · [安卓版 0.13.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.13.0)
 
 PhoneBridge 提供手机执行工具，不内置大模型，也不承诺“完全控制手机”。无障碍权限需要机主在系统设置中亲自开启。微信功能基于可见界面，不读取私有聊天数据库。真机兼容性与验证范围见 [验证记录](docs/verification.md)。
 
@@ -57,7 +63,7 @@ PhoneBridge MCP → 本机 Hub ← 经过配对的 Android 手机
 - 点击、长按和滑动会显示短暂的操作轨迹，可在设置关闭；轨迹不挡点击，也不进入截图。
 - 手机可记住多台电脑；每台电脑分别保存操作开关与允许应用。
 - 电脑可随时显示二维码继续添加手机，并对已保存的手机改名、断开/恢复连接或删除。
-- Mac「连接」页或 AI 的 `phone_send_file` 可通过局域网发送文件；手机默认自动接收可信电脑的文件，也可关闭自动接收后手动接收。接收后可另行分享给微信、WhatsApp 等应用。每次一个文件，最大 50 MiB。详见 [文件传输](docs/file-transfer.md)。
+- Mac「连接」页或 AI 的 `phone_send_file` 可通过局域网和加密中继发送任意类型的非空普通文件，每次一个，最大 1 GiB。接收中的文件可取消，网络中断后 10 分钟内重连可续传。手机可关闭自动接收，逐个确认。详见 [文件传输](docs/file-transfer.md)。
 - 手机「设置」底部提供操作日志时间线，合并当前电脑操作与本机文件传输记录。
 - 电脑保存操作日志，AI 可用 `phone_operation_history` 读取时间、动作与结果；重启后仍保留。输入内容、界面文字、截图和密钥不写入日志。详见 [操作日志](docs/operation-logs.md)。
 
@@ -97,11 +103,11 @@ AI 应先申请控制，等待获准后将返回的任务句柄传给观察、�
 
 ### 手机扫码下载
 
-用手机浏览器扫码，下载 **PhoneBridge <!-- android-qr-version -->0.12.2<!-- /android-qr-version -->**（Android 11+ · ARM64）。
+用手机浏览器扫码，下载 **PhoneBridge <!-- android-qr-version -->0.13.0<!-- /android-qr-version -->**（Android 11+ · ARM64）。
 
-<a href="https://github.com/JevonsCode/phonebridge/releases/download/v0.12.2/phonebridge-0.12.2-arm64.apk"><img src="website/dist/android-download-qr.png" width="240" height="240" alt="PhoneBridge 安卓 APK 下载二维码"></a>
+<a href="https://github.com/JevonsCode/phonebridge/releases/download/v0.13.0/phonebridge-0.13.0-arm64.apk"><img src="website/dist/android-download-qr.png" width="240" height="240" alt="PhoneBridge 安卓 APK 下载二维码"></a>
 
-[手机上直接下载 APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.12.2/phonebridge-0.12.2-arm64.apk) · 安装后，再用 App 的「扫一扫」扫描电脑上的配对码。
+[手机上直接下载 APK](https://github.com/JevonsCode/phonebridge/releases/download/v0.13.0/phonebridge-0.13.0-arm64.apk) · 安装后，再用 App 的「扫一扫」扫描电脑上的配对码。
 
 ## 快速开始：配对一次，自动连接
 

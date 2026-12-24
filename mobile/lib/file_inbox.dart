@@ -10,7 +10,7 @@ String fileSize(num bytes) => bytes < 1024 * 1024
 typedef FileAction = Future<void> Function(String method, String id);
 
 bool _needsAnswer(Map<String, dynamic> file) =>
-    file['state'] == 'pending' || file['state'] == 'receiving';
+    ['pending', 'receiving', 'interrupted'].contains(file['state']);
 
 String _kind(Map<String, dynamic> file) {
   final mime = (file['mimeType'] as String? ?? '').toLowerCase();
@@ -576,25 +576,35 @@ class FileRow extends StatelessWidget {
         state == 'received' && !busy && _canOpen(file)
         ? () => viewFile(context, id, name)
         : null;
+    final count = file['transferred'];
+    final total = file['size'];
+    final progress = count is num && total is num && total > 0
+        ? (count / total).clamp(0.0, 1.0)
+        : null;
     final stateText = tr(context, switch (state) {
       'pending' => file['autoReceiveEnabled'] == true ? '等待自动接收' : '等待你接收',
-      'receiving' => '正在接收并校验…',
+      'interrupted' => '等待重连后续传',
+      'receiving' => file['saving'] == true ? '正在保存文件' : '正在接收并校验…',
       'received' => '已接收',
       'declined' => '已拒绝',
       'expired' => '文件已过期，请让电脑重新发送',
-      'cancelled' => '连接已断开，请让电脑重新发送',
+      'cancelled' => '传输已取消',
       _ => '接收失败，请让电脑重新发送',
     });
     final details = [
       if ((file['sourceName'] as String? ?? '').isNotEmpty) file['sourceName'],
       fileSize(file['size'] as num? ?? 0),
       if (state != 'received') stateText,
+      if (progress != null && (state == 'receiving' || state == 'interrupted'))
+        (progress * 100).floor().toString() + '%',
       if (state == 'received')
         tr(
           context,
           file['location'] == 'gallery' ? '已保存到相册' : '已保存到下载/PhoneBridge',
         ),
-      if ((state == 'pending' || state == 'receiving') &&
+      if ((state == 'pending' ||
+              state == 'interrupted' ||
+              (state == 'receiving' && progress == null)) &&
           file['expiresAt'] is num)
         '${tr(context, '有效至')} ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch((file['expiresAt'] as num).toInt())).format(context)}',
     ].join(' · ');
@@ -675,10 +685,10 @@ class FileRow extends StatelessWidget {
                 style: const TextStyle(color: Color(0xFFA34726), fontSize: 12),
               ),
             ),
-          if (state == 'receiving')
-            const Padding(
-              padding: EdgeInsets.only(left: 52, top: 8, right: 10),
-              child: LinearProgressIndicator(minHeight: 3),
+          if (state == 'receiving' || state == 'interrupted')
+            Padding(
+              padding: const EdgeInsets.only(left: 52, top: 8, right: 10),
+              child: LinearProgressIndicator(value: progress, minHeight: 3),
             ),
         ],
       ),
@@ -721,7 +731,18 @@ class FileRow extends StatelessWidget {
         ),
       ];
     }
-    if (state == 'receiving') return const [SizedBox(width: 10)];
+    if (file['canCancel'] == true) {
+      return [
+        IconButton(
+          key: Key('cancel-$id'),
+          tooltip: tr(context, '取消传输'),
+          onPressed: busy ? null : () => onAction('cancelFile', id),
+          icon: const Icon(Icons.close, size: 20),
+        ),
+      ];
+    }
+    if (state == 'receiving' || state == 'interrupted')
+      return const [SizedBox(width: 10)];
     return [
       if (state == 'received')
         IconButton(

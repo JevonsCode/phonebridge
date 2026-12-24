@@ -108,6 +108,7 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         }
                         "receiveFile" -> { BridgeSession.fileInbox!!.receive(call.argument<String>("id") ?: ""); result.success(null) }
+                        "cancelFile" -> { BridgeSession.fileInbox!!.cancel(call.argument<String>("id") ?: ""); result.success(null) }
                         "declineFile" -> { BridgeSession.fileInbox!!.decline(call.argument<String>("id") ?: ""); result.success(null) }
                         "removeReceivedFile" -> { BridgeSession.fileInbox!!.remove(call.argument<String>("id") ?: ""); result.success(null) }
                         "fileThumbnail", "filePreviewImage" -> BridgeSession.fileInbox!!.previewImage(

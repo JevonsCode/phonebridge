@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit
 class FileInbox(private val context: Context) {
     companion object {
         /** Queued and completed files share the byte budget; file count is not a transfer limit. */
-        const val MAX_BYTES = 200L * 1024 * 1024
+        const val MAX_BYTES = 4L * 1024 * 1024 * 1024
         private const val CHECK_INTERVAL_MS = 5_000L
 
         internal fun parseOffer(value: JSONObject, now: Long = System.currentTimeMillis()): Pair<IncomingFile, Long> {
@@ -49,13 +49,18 @@ class FileInbox(private val context: Context) {
             return Pair(IncomingFile.parse(metadata), deadline)
         }
     }
-    data class Source(val origin: String, val authorization: String, val name: String, val generation: Long, val deviceId: String = "", val system: String = "")
+    data class Source(val origin: String, val authorization: String, val name: String, val generation: Long, val deviceId: String = "", val system: String = "", val channel: RelayFileChannel? = null, val viaRelay: Boolean = false, val registration: String = "")
     /** [uri] is the published copy; files from older versions keep a private copy until migrated. */
-    private data class Entry(val file: IncomingFile, val sourceName: String, var state: String, var time: String = Instant.now().toString(), var error: String = "", var source: Source? = null, val expires: Long = System.currentTimeMillis() + 600000, var uri: Uri? = null, var relativePath: String = "", val deviceId: String = "", val system: String = "")
+    private data class Entry(val file: IncomingFile, val sourceName: String, var state: String, var time: String = Instant.now().toString(), var error: String = "", var source: Source? = null, @Volatile var expires: Long = System.currentTimeMillis() + 600000, var uri: Uri? = null, var relativePath: String = "", val deviceId: String = "", val system: String = "",
+        var streamKey: String? = null, val viaRelay: Boolean = false, val registration: String = "",
+        @Volatile var transferred: Long = 0, @Volatile var cancelled: Boolean = false,
+        @Volatile var saving: Boolean = false, var accepted: Boolean = false)
     private data class Published(val uri: Uri, val relativePath: String)
     private val root = File(context.filesDir, "inbox").apply { mkdirs() }
     private val index = AtomicFile(File(root, "index.json"))
     private val entries = mutableListOf<Entry>()
+    // The owner may cancel while offline. Send only the cancellation on the same pairing.
+    private val offlineCancels = mutableListOf<Entry>()
     private val events = mutableListOf<Map<String, Any>>()
     private val preferences = context.getSharedPreferences("file_inbox", Context.MODE_PRIVATE)
     @Volatile private var galleryEnabled = preferences.getBoolean("save_media_to_gallery", true)
@@ -208,9 +213,10 @@ class FileInbox(private val context: Context) {
     }
     fun history(): List<Map<String, Any>> = events.toList()
     private fun expirePending() {
-        entries.filter { it.state == "pending" && System.currentTimeMillis() >= it.expires }.forEach {
+        entries.filter { it.state in setOf("pending", "interrupted") && System.currentTimeMillis() >= it.expires }.forEach {
             receiveQueue.removePending(it.file.id)
             it.source = null; record(it, "expired")
+            deletePartial(it.file.id)
         }
     }
     fun status(): List<Map<String, Any>> {
@@ -221,7 +227,12 @@ class FileInbox(private val context: Context) {
             mutableMapOf<String, Any>("id" to entry.file.id, "name" to entry.file.name, "size" to entry.file.size,
                 "sourceName" to entry.sourceName, "deviceId" to entry.deviceId, "system" to entry.system, "mimeType" to mime, "canPreview" to (entry.state == "received" && supportsPreview(mime)), "state" to entry.state, "error" to entry.error, "time" to entry.time,
                 "autoReceiveEnabled" to autoReceiveEnabled).apply {
-                if (entry.state == "pending" || entry.state == "receiving") put("expiresAt", entry.expires)
+                if (entry.state in setOf("pending", "receiving", "interrupted")) put("expiresAt", entry.expires)
+                if (entry.streamKey != null && entry.state in setOf("pending", "receiving", "interrupted")) {
+                    put("transferred", entry.transferred)
+                    put("canCancel", !entry.saving && entry.state in setOf("interrupted", "receiving"))
+                    put("saving", entry.saving)
+                }
                 entry.uri?.toString()?.let { uri -> MediaReceiptPolicy.storedDestination(uri)?.let { destination ->
                     put("location", if (destination.collection == "downloads") "downloads" else "gallery")
                     put("relativePath", entry.relativePath.ifEmpty { destination.relativePath })
@@ -240,24 +251,95 @@ class FileInbox(private val context: Context) {
             "bytes" to received.sumOf { it.file.size }, "cacheBytes" to AppStorage.cacheBytes(context))
     }
     fun offer(value: JSONObject, source: Source): Map<String, Any> {
-        val (file, deadline) = parseOffer(value)
+        val params = JSONObject(value.toString())
+        val key = params.remove("streamKey") as? String
+        require((key != null) == (source.channel != null))
+        if (key != null) require(java.util.UUID.fromString(key).toString() == key)
+        val (file, deadline) = parseOffer(params)
+        require(deadline > System.currentTimeMillis())
+        require(file.size <= if (key == null) 50L * 1024 * 1024 else IncomingFile.MAX_BYTES)
         status()
         require(BridgeSession.isFileSourceCurrent(source.generation)) { "Computer disconnected. Send the file again after reconnecting." }
-        require(entries.none { it.file.id == file.id }) { "Duplicate file offer." }
-        val reserved = entries.filter { it.state == "received" || it.state == "pending" || it.state == "receiving" }
+        require(entries.none { it.file.id == file.id } &&
+            events.none { (it["requestId"] as? String)?.substringBefore(':') == file.id }) { "Duplicate file offer." }
+        val reserved = entries.filter { it.state in setOf("received", "pending", "receiving", "interrupted") }
         require(reserved.sumOf { it.file.size } + file.size <= MAX_BYTES) { "Inbox full. Remove received files first." }
-        entries.removeAll { it.state != "received" && it.state != "pending" && it.state != "receiving" }
-        val entry = Entry(file, source.name, "pending", source = source, expires = deadline, deviceId = source.deviceId, system = source.system)
+        entries.removeAll { it.state != "received" && it.state !in setOf("pending", "receiving", "interrupted") }
+        val entry = Entry(file, source.name, "pending", source = source, expires = deadline, deviceId = source.deviceId, system = source.system, streamKey = key, viaRelay = source.viaRelay, registration = source.registration)
         receiveQueue.offer(file.id, source.generation)
         entries.add(entry); record(entry, "pending")
         receiveNext()
         return mapOf("queued" to true, "id" to file.id, "state" to entry.state, "autoReceiveEnabled" to autoReceiveEnabled)
     }
-    fun disconnected(sourceGeneration: Long? = null) {
+    private fun deletePartial(id: String) { worker.execute { File(root, "$id.part").delete() } }
+
+    fun disconnected(sourceGeneration: Long? = null, interrupted: Boolean = false) {
         val affected = entries.filter { (it.state == "pending" || it.state == "receiving") &&
             (sourceGeneration == null || it.source?.generation == sourceGeneration) }
         if (receiveQueue.disconnected(sourceGeneration) != null) { call?.cancel(); call = null }
-        affected.forEach { it.source = null; record(it, "cancelled") }
+        affected.forEach {
+            it.source = null
+            if (interrupted && it.streamKey != null && it.accepted && !it.saving && !it.cancelled) {
+                it.expires = System.currentTimeMillis() + 600000
+                record(it, "interrupted")
+                BridgeSession.main.postDelayed({ expirePending() }, 600001)
+            } else {
+                it.cancelled = true
+                record(it, "cancelled")
+                deletePartial(it.file.id)
+            }
+        }
+        receiveNext()
+    }
+
+    fun abandonInterrupted(computer: String? = null) {
+        offlineCancels.removeAll { computer == null || it.deviceId == computer }
+        entries.filter { it.state == "interrupted" && (computer == null || it.deviceId == computer) }
+            .forEach { cancel(it.file.id, notify = false) }
+    }
+
+    fun reconnected(source: Source) {
+        expirePending()
+        offlineCancels.filter { it.deviceId == source.deviceId && it.registration == source.registration &&
+            it.viaRelay == source.viaRelay }.forEach { item ->
+            offlineCancels.remove(item)
+            if (item.expires > System.currentTimeMillis()) worker.execute { acknowledge(source, item, "cancelled") }
+        }
+        entries.filter { it.state == "interrupted" && it.deviceId == source.deviceId &&
+            it.viaRelay == source.viaRelay && it.registration == source.registration }.forEach {
+            it.source = source
+            receiveQueue.offer(it.file.id, source.generation, accepted = true)
+            record(it, "pending")
+        }
+        receiveNext()
+    }
+
+    fun cancelFromComputer(id: String, generation: Long) {
+        val match = entries.firstOrNull { it.file.id == id && it.source?.generation == generation } ?: return
+        if (!match.saving && match.state in setOf("pending","receiving")) cancel(id, notify = false)
+    }
+
+    fun cancel(id: String, notify: Boolean = true) {
+        val item = entry(id)
+        require(item.streamKey != null && !item.saving && item.state in setOf("pending","receiving","interrupted"))
+        item.cancelled = true
+        val source = item.source
+        source?.channel?.abort(id)
+        receiveQueue.active?.takeIf { it.id == id }?.let { receiveQueue.finish(it) }
+        receiveQueue.removePending(id)
+        item.source = null
+        record(item, "cancelled")
+        deletePartial(id)
+        when {
+            !notify -> item.streamKey = null
+            source != null -> worker.execute { acknowledge(source, item, "cancelled") }
+            else -> {
+                offlineCancels.add(item)
+                BridgeSession.main.postDelayed({
+                    if (offlineCancels.remove(item)) item.streamKey = null
+                }, 600001)
+            }
+        }
         receiveNext()
     }
     private fun entry(id: String) = entries.find { it.file.id == id } ?: throw IllegalArgumentException("File unavailable.")
@@ -289,12 +371,27 @@ class FileInbox(private val context: Context) {
     private fun startReceiving(entry: Entry, source: Source, transfer: FileReceiveQueue.Transfer) {
         val id = entry.file.id
         val partial = File(root, "$id.part")
-        val download = http.newCall(request(source, "/files/$id").build())
+        val download = if (source.channel != null) null else http.newCall(request(source, "/files/$id").build())
+        entry.accepted = true
         call = download; record(entry, "receiving")
         worker.execute {
             var published: Published? = null
             try {
-                download.execute().use { response ->
+                if (source.channel != null) {
+                    val key = requireNotNull(entry.streamKey)
+                    // Private partial and pending MediaStore copy coexist briefly.
+                    require(root.usableSpace >= entry.file.size - partial.length() + 16L * 1024 * 1024)
+                    check(!entry.cancelled)
+                    source.channel.download(entry.file, key, partial) { count ->
+                        check(!entry.cancelled)
+                        entry.transferred = count
+                        entry.expires = System.currentTimeMillis() + 600000
+                    }
+                    check(!entry.cancelled)
+                    source.channel.commit(id, key)
+                    entry.saving = true
+                    check(!entry.cancelled && !source.channel.closed)
+                } else download!!.execute().use { response ->
                     require(response.isSuccessful && response.body != null)
                     val body = response.body!!
                     require(body.contentLength() == entry.file.size)
@@ -303,7 +400,9 @@ class FileInbox(private val context: Context) {
                 // Only a verified file ever reaches the visible folder.
                 published = publish(entry.file, partial)
             } catch (_: Exception) { }
-            partial.delete()
+            // Keep only an authenticated interrupted prefix. The single worker fences it
+            // against the next generation re-opening the same partial after reconnection.
+            if (published != null || entry.cancelled || source.channel?.closed != true) partial.delete()
             BridgeSession.main.post {
                 val result = published
                 if (!receiveQueue.isCurrent(transfer)) {
@@ -319,11 +418,12 @@ class FileInbox(private val context: Context) {
                 if (result == null) {
                     entry.error = "接收失败，文件可能已过期，请让电脑重新发送"; entry.source = null; record(entry, "failed")
                     // Release the hub's slot after a failed local reception.
-                    worker.execute { acknowledge(source, id, false) }
+                    worker.execute { acknowledge(source, entry, "failed") }
                 } else {
                     entry.uri = result.uri; entry.relativePath = result.relativePath; entry.source = null; record(entry, "received")
                     worker.execute {
-                        val acknowledged = acknowledge(source, id, true)
+                        val location = if (MediaReceiptPolicy.storedDestination(result.uri.toString())?.collection in setOf("images", "video")) "gallery" else "downloads"
+                        val acknowledged = acknowledge(source, entry, "received", location)
                         if (!acknowledged) BridgeSession.main.post { entry.error = "文件已接收，电脑未收到回执" }
                     }
                 }
@@ -331,16 +431,26 @@ class FileInbox(private val context: Context) {
             }
         }
     }
-    private fun acknowledge(source: Source, id: String, received: Boolean): Boolean = try {
-        val builder = request(source, "/files/$id" + if (received) "/received" else "")
-        if (received) builder.post(ByteArray(0).toRequestBody()) else builder.delete()
-        http.newCall(builder.build()).execute().use { it.isSuccessful }
-    } catch (_: Exception) { false }
+    private fun acknowledge(source: Source, entry: Entry, state: String, location: String? = null): Boolean {
+        val id = entry.file.id
+        if (source.channel != null) {
+            val key = entry.streamKey ?: return false
+            val acknowledged = source.channel.receipt(id, key, state, location)
+            BridgeSession.main.post { entry.streamKey = null }
+            return acknowledged
+        }
+        return try {
+            val received = state == "received"
+            val builder = request(source, "/files/$id" + if (received) "/received" else "")
+            if (received) builder.post(ByteArray(0).toRequestBody()) else builder.delete()
+            http.newCall(builder.build()).execute().use { it.isSuccessful }
+        } catch (_: Exception) { false }
+    }
     fun decline(id: String) {
         val entry = entry(id); require(entry.state == "pending")
         receiveQueue.removePending(id)
         val source = entry.source; entry.source = null; record(entry, "declined")
-        if (source != null) worker.execute { acknowledge(source, id, false) }
+        if (source != null) worker.execute { acknowledge(source, entry, "declined") }
         receiveNext()
     }
     private fun discard(entry: Entry) {
@@ -356,14 +466,14 @@ class FileInbox(private val context: Context) {
         entries.remove(entry)
     }
     fun remove(id: String) {
-        val entry = entry(id); require(entry.state != "receiving" && entry.state != "pending")
+        val entry = entry(id); require(entry.state !in setOf("receiving", "pending", "interrupted"))
         discard(entry); persist()
     }
     /** Deletes finished files older than [olderThanDays]; null clears every finished file. */
     fun cleanup(olderThanDays: Int?): Int {
         require(olderThanDays == null || olderThanDays in 1..3650)
         val cutoff = olderThanDays?.let { Instant.now().minus(Duration.ofDays(it.toLong())) }
-        val old = entries.filter { it.state != "pending" && it.state != "receiving" }
+        val old = entries.filter { it.state !in setOf("pending", "receiving", "interrupted") }
             .filter { cutoff == null || (runCatching { Instant.parse(it.time) }.getOrNull() ?: Instant.EPOCH).isBefore(cutoff) }
         old.forEach(::discard)
         persist()

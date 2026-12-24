@@ -7,6 +7,44 @@ import 'package:phonebridge/operation_history.dart';
 
 void main() {
   testWidgets(
+    'interrupted files display the confirmed prefix and can be cancelled',
+    (tester) async {
+      final files = ValueNotifier<List<Map<String, dynamic>>>([
+        {
+          'id': 'file-a',
+          'name': 'archive.tar',
+          'state': 'interrupted',
+          'size': 1000,
+          'transferred': 370,
+          'canCancel': true,
+        },
+      ]);
+      addTearDown(files.dispose);
+      final actions = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FileInboxPage(
+            files: files,
+            onAction: (method, id) async => actions.add('$method:$id'),
+          ),
+        ),
+      );
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.37,
+      );
+      expect(find.textContaining('37%'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('cancel-file-a')));
+      await tester.pump();
+      expect(actions, ['cancelFile:file-a']);
+    },
+  );
+
+  testWidgets(
     'file search and combined source, system, and format filters use received metadata',
     (tester) async {
       final files = ValueNotifier<List<Map<String, dynamic>>>([

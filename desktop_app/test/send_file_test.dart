@@ -21,6 +21,50 @@ class FakeSender extends DesktopController {
 
 void main() {
   testWidgets(
+    'relay progress and cancellation use the selected transfer identity',
+    (tester) async {
+      tester.view.physicalSize = const Size(1120, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = FakeSender()
+        ..status = DesktopStatus({
+          ...statusData(),
+          'connected': true,
+          'devices': [
+            {
+              ...device('one'),
+              'viaRelay': true,
+              'capabilities': ['file_stream_v2'],
+              'transfer': {
+                'id': 'file-a',
+                'name': 'archive.bin',
+                'state': 'receiving',
+                'size': 1000,
+                'transferred': 370,
+              },
+            },
+            device('two'),
+          ],
+        });
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        PhoneBridgeApp(controller: c, chooseFile: () async => null),
+      );
+      await tester.tap(find.byKey(const Key('file-device-target')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Phone one · Online').last);
+      await tester.pumpAndSettle();
+      expect(find.text('37%'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('cancel-transfer')));
+      await tester.tap(find.byKey(const Key('cancel-transfer')));
+      await tester.pump();
+      expect(c.bodies.single, {'deviceId': 'one', 'transferId': 'file-a'});
+      expect(c.sent.single, 'cancel-file:null');
+    },
+  );
+
+  testWidgets(
     'native file choice sends once, cancellation sends nothing, pending receipt blocks repeat',
     (tester) async {
       tester.view.physicalSize = const Size(1120, 1000);

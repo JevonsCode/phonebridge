@@ -1,6 +1,6 @@
 {
   "name": "@phonebridge/desktop",
-  "version": "0.12.4",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "description": "Owner-controlled Android and iPhone testing bridge for MCP agents",

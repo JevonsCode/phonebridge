@@ -9,6 +9,7 @@ const screenshotSchema = z.object({
   screenWidth: positive, screenHeight: positive,
   cropLeft: z.number().int().min(0), cropTop: z.number().int().min(0),
   cropWidth: positive, cropHeight: positive,
+  excludedOverlays: z.array(z.enum(['toast', 'keyboard', 'system_dialog'])).max(3).optional(),
 }).strict();
 
 export function validateScreenshot(value: unknown) {

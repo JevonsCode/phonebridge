@@ -169,7 +169,7 @@ export function startRelay(
           link.send(channel.proof);
         });
         local.on('message', (payload, isBinary) => {
-          if (isBinary || link.readyState !== WebSocket.OPEN || link.bufferedAmount > 65536)
+          if (isBinary || link.readyState !== WebSocket.OPEN || link.bufferedAmount > 2 * 1024 * 1024)
             return local.terminate();
           link.send(channel.seal('M' + payload.toString()));
         });

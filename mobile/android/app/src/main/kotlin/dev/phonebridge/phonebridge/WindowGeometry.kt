@@ -5,6 +5,37 @@ object WindowGeometry {
     data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
     data class Insets(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
+    /** Largest contiguous rectangle outside every blocker. Bound work on the main thread. */
+    fun visibleCrop(content: Bounds, obstacles: List<Bounds>): Bounds? {
+        fun area(r: Bounds) = (r.right - r.left).toLong() * (r.bottom - r.top)
+        val blocks = obstacles.mapNotNull {
+            Bounds(maxOf(content.left, it.left), maxOf(content.top, it.top),
+                minOf(content.right, it.right), minOf(content.bottom, it.bottom))
+                .takeIf { b -> b.left < b.right && b.top < b.bottom }
+        }
+        if (blocks.isEmpty()) return content
+        if (blocks.size > 24) return null
+        val byTop = blocks.sortedBy { it.top }
+        var best: Bounds? = null
+        var maxArea = 0L
+        fun consider(r: Bounds) {
+            if (r.bottom > r.top && area(r) > maxArea) { best = r; maxArea = area(r) }
+        }
+        for (left in blocks.map { it.right } + content.left) {
+            for (right in blocks.map { it.left } + content.right) {
+                if (left >= right) continue
+                var top = content.top
+                for (b in byTop) {
+                    if (b.right <= left || b.left >= right) continue
+                    consider(Bounds(left, top, right, b.top))
+                    top = maxOf(top, b.bottom)
+                }
+                consider(Bounds(left, top, right, content.bottom))
+            }
+        }
+        return best?.takeIf { maxArea * 4 >= area(content) }
+    }
+
     /** Trim edge-attached occlusion; never include an overlay in the returned crop. */
     fun trimEdgeOcclusion(content: Bounds, overlay: Bounds): Bounds {
         if (overlay.left >= content.right || overlay.right <= content.left ||
