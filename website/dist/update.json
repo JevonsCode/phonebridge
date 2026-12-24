@@ -3,7 +3,7 @@
   "versionName": "0.13.0",
   "versionCode": 4050,
   "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.13.0/phonebridge-0.13.0-arm64.apk",
-  "sha256": "6069e9bef20693ba7ff2e7392ef6ed61dc509b2180329cb22e525b2b427a4a0b",
+  "sha256": "63ede0d3cf036906efdf2d6efcd2a427bc5fc67b4651fdd8fe16f670b8538ff3",
   "size": 39103244,
   "notes": "电脑和安卓手机都升级到 0.13.0 后，可通过局域网或中继加密发送图片、视频、文档等文件到手机，单个文件最大 1 GiB。手机仍按原有授权接收。传输时可查看进度，保存前可取消。\n\n断网后保持两端应用运行，10 分钟内用原配对和原连接方式重连，即可从已接收的位置继续传输。\n\n支持 Android 11 及以上 ARM64 设备。改进多窗口下的截图范围。系统照片选择器需要你在手机上手动选择。"
 }

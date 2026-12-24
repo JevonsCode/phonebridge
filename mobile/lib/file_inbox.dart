@@ -596,7 +596,7 @@ class FileRow extends StatelessWidget {
       fileSize(file['size'] as num? ?? 0),
       if (state != 'received') stateText,
       if (progress != null && (state == 'receiving' || state == 'interrupted'))
-        (progress * 100).floor().toString() + '%',
+        '${(progress * 100).floor()}%',
       if (state == 'received')
         tr(
           context,
@@ -741,8 +741,9 @@ class FileRow extends StatelessWidget {
         ),
       ];
     }
-    if (state == 'receiving' || state == 'interrupted')
+    if (state == 'receiving' || state == 'interrupted') {
       return const [SizedBox(width: 10)];
+    }
     return [
       if (state == 'received')
         IconButton(

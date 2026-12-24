@@ -1147,7 +1147,7 @@ class _PhoneBridgeAppState extends State<PhoneBridgeApp> {
                     children: [
                       Expanded(child: LinearProgressIndicator(value: fraction)),
                       const SizedBox(width: 10),
-                      Text((fraction * 100).floor().toString() + '%'),
+                      Text('${(fraction * 100).floor()}%'),
                     ],
                   ),
                 if (selectedDevice?.fileStreaming == true &&
