@@ -130,7 +130,7 @@ object BridgeSession {
     private var unresponsive: PhoneAccessibilityService? = null
     private var nextProbe = 0L
     private var probeId = 0L
-    private val probeWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var probeWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var probePending = false
 
     // The binder call must never block the main thread, socket callbacks or the retry timer.
@@ -243,6 +243,12 @@ object BridgeSession {
     fun attach(value: PhoneAccessibilityService) {
         service?.takeIf { it !== value }?.let(::detach)
         unresponsive = null
+        // A stuck transaction on the previous binder must not starve its replacement.
+        if (probePending) {
+            probeWorker.shutdownNow()
+            probeWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        }
+        nextProbe = 0L
         probeId++
         probePending = false
         binding.stale(true, 0)
@@ -258,7 +264,7 @@ object BridgeSession {
         tryAutoResume()
     }
     fun detach(value: PhoneAccessibilityService) {
-        if (unresponsive === value) { unresponsive = null; probeId++; probePending = false }
+        if (unresponsive === value) { unresponsive = null; probeId++ }
         if (service !== value) return
         networkCallback?.let { callback ->
             networkCallback = null
@@ -671,8 +677,7 @@ object BridgeSession {
 
     private fun tryAutoResume() {
         if (!loaded) return
-        computers.entries.filter { it.pairing.resumeAllowed }
-            .sortedByDescending { EndpointPolicy.isRelay(it.pairing.endpoint) }.forEach { c ->
+        BindingRecovery.routes(computers.entries, service != null).forEach { c ->
             if (service == null && !mayStandby(c.pairing)) return@forEach
             // A live or opening transport is unaffected by the current lock state; tagging it
             // with "waiting for unlock" left a stale notice beside "connected" (issue #16).
@@ -772,7 +777,14 @@ object BridgeSession {
         old?.let { close(it) }
         val t = Transport(id, record, ++serial, retryAttempt = old?.retryAttempt ?: 0, standby = standby)
         transports[id] = t
-        open(t)
+        try { open(t) }
+        catch (e: BridgeFailure) {
+            if (current(t) && transportEnabled(t)) {
+                close(t, e.message ?: LOCKED_NOTICE)
+                if (e.code == "DEVICE_LOCKED") scheduleReconnect(t)
+            }
+            throw e
+        }
     }
     private fun current(t: Transport, expectedSocket: WebSocket? = t.socket): Boolean {
         val active = transports[t.id]
@@ -781,16 +793,22 @@ object BridgeSession {
     private fun open(t: Transport) {
         requireTransport(t.record, t.standby)
         t.connecting = true
+        // Bound the entire attempt, including route discovery before a WebSocket exists.
+        val relay = EndpointPolicy.isRelay(t.record.endpoint)
+        val usb = if (relay) null else usbHints.endpointFor(t.record.token)
+        t.connectTimeout = Runnable {
+            if (current(t) && t.connecting) lost(t, "Connection timed out. Reconnecting to the trusted computer.")
+        }.also { main.postDelayed(it, BindingRecovery.deadline(relay, usb != null)) }
         t.network = runCatching { context?.getSystemService(ConnectivityManager::class.java)?.activeNetwork }.getOrNull()
         showNotification()
         val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS)
             .pingInterval(20, TimeUnit.SECONDS).retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
         t.client = client
-        if (EndpointPolicy.isRelay(t.record.endpoint)) {
+        if (relay) {
             connectSocket(t, client, t.record.endpoint)
             return
         }
-        val usbEndpoint = usbHints.endpointFor(t.record.token)
+        val usbEndpoint = usb
         t.viaUsb = usbEndpoint != null && usbEndpoint != t.record.endpoint
         val route = if (usbEndpoint != null) EndpointPolicy.validate(usbEndpoint, true) else t.record.endpoint
         val vpn = TailnetDiscovery.vpn(context)
@@ -889,8 +907,6 @@ object BridgeSession {
             val request = Request.Builder().url(route).header("Authorization", "Bearer " + t.record.token).build()
             client.newWebSocket(request, listener)
         }
-        t.connectTimeout = Runnable { if (current(t) && t.connecting) lost(t, "Connection timed out. Reconnecting to the trusted computer.") }
-            .also { main.postDelayed(it, 12000) }
     }
     private fun cancelDiscovery(id: String) {
         discoveries.remove(id)?.cancel()

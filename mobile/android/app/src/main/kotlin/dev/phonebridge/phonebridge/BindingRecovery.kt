@@ -31,6 +31,12 @@ internal class BindingRecovery {
         fun standby(foreground: Boolean, authorized: Boolean, resume: Boolean, relay: Boolean) =
             foreground && authorized && resume && relay
 
+        fun routes(entries: List<TrustedComputer>, bound: Boolean): List<TrustedComputer> =
+            entries.filter { it.pairing.resumeAllowed && (bound || EndpointPolicy.isRelay(it.pairing.endpoint)) }
+                .sortedByDescending { EndpointPolicy.isRelay(it.pairing.endpoint) }
+
+        fun deadline(relay: Boolean, usb: Boolean) = if (relay || usb) 12000L else 6000L
+
         fun delay(relay: Boolean, attempt: Int) =
             ReconnectPolicy.delayMillis(attempt).coerceAtMost(if (relay) 8000L else 30000L)
     }

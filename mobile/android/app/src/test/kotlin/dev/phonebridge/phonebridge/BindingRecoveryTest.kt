@@ -35,6 +35,21 @@ class BindingRecoveryTest {
         }
     }
 
+    @Test fun isolatedLanDoesNotDelayRelayOrOverrideAPause() {
+        fun computer(id: String, endpoint: String, enabled: Boolean = true) =
+            TrustedComputer(id, id, TrustedPairing(endpoint, "", false, emptyList(), false, enabled))
+        val lan = computer("lan", "ws://192.168.1.10:8767/device")
+        val relay = computer("relay", "wss://relay.example/room/device")
+        val paused = computer("paused", "wss://relay.example/paused/device", false)
+        val entries = listOf(lan, paused, relay)
+        assertEquals(listOf(relay, lan), BindingRecovery.routes(entries, bound = true))
+        assertEquals(listOf(relay), BindingRecovery.routes(entries, bound = false))
+        assertTrue(BindingRecovery.routes(listOf(lan, paused), bound = false).isEmpty())
+        assertEquals(6000L, BindingRecovery.deadline(false, false))
+        assertEquals(12000L, BindingRecovery.deadline(true, false))
+        assertEquals(12000L, BindingRecovery.deadline(false, true))
+    }
+
     @Test fun independentRelayRetryNeverWaitsForLanBackoff() {
         assertEquals(listOf(2000L, 4000L, 8000L, 8000L, 8000L), (0..4).map { BindingRecovery.delay(true, it) })
         assertEquals(30000L, BindingRecovery.delay(false, 10))
