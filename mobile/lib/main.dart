@@ -166,6 +166,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
   bool get accessibilityAuthorized =>
       (status['accessibilityAuthorized'] ?? enabled) == true;
   bool get accessibilityRecovering => accessibilityAuthorized && !enabled;
+  bool get bindingStalled =>
+      accessibilityRecovering && status['accessibilityState'] == 'stalled';
   bool get hasSavedPairing => status['hasSavedPairing'] == true;
   List<Map<String, dynamic>> get computers =>
       (status['computers'] as List? ?? [])
@@ -845,7 +847,11 @@ class _ConnectionPageState extends State<ConnectionPage> {
     final computerPaused =
         status['lastError'] ==
         'Computer paused this phone. Resume it on the computer.';
-    final title = anyConnected
+    final title = bindingStalled
+        ? '无障碍服务未响应'
+        : accessibilityRecovering && anyConnected
+        ? '中继已连接，等待无障碍服务'
+        : anyConnected
         ? '已连接'
         : computerPaused
         ? '电脑已断开连接'
@@ -858,7 +864,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
         : hasSavedPairing
         ? '连接已暂停'
         : '连接你的电脑';
-    final subtitle = computerPaused
+    final subtitle = bindingStalled
+        ? '手机暂时无法接受操作。请在系统无障碍设置中关闭再开启 PhoneBridge，然后返回应用。无需重新扫码。'
+        : computerPaused
         ? '在电脑端恢复连接后即可继续使用。'
         : accessibilityRecovering
         ? '授权仍然保留，正在等待系统恢复无障碍服务。'
@@ -913,7 +921,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
           style: const TextStyle(color: muted, fontSize: 13),
         ),
       ],
-      if (!anyConnected) ...[
+      if (!anyConnected || accessibilityRecovering) ...[
         const SizedBox(height: 10),
         Text(
           tr(context, subtitle),
@@ -984,7 +992,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
               key: const Key('actions'),
               contentPadding: const EdgeInsets.fromLTRB(20, 8, 16, 8),
               value: granted,
-              onChanged: connected && !busy
+              onChanged: connected && enabled && !busy
                   ? (v) => perform('setActionsEnabled', {'enabled': v})
                   : null,
               title: Text(
@@ -1044,7 +1052,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
       if (accessibilityRecovering) ...[
         TextButton(
           onPressed: busy ? null : () => perform('openAccessibilitySettings'),
-          child: Text(tr(context, '查看服务状态')),
+          child: Text(tr(context, bindingStalled ? '打开无障碍设置' : '查看服务状态')),
         ),
       ],
       if (!accessibilityAuthorized && !needsAccessibility) ...[
@@ -1197,6 +1205,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
               title: '无障碍服务',
               subtitle: enabled
                   ? '已开启'
+                  : bindingStalled
+                  ? '无障碍服务未响应'
                   : accessibilityAuthorized
                   ? '已授权 · 等待恢复'
                   : '尚未开启',

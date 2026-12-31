@@ -580,6 +580,11 @@ const _english = <String, String>{
   '无法保存语言设置，请重试': 'Could not save language preference. Retry.',
   '电脑已断开连接': 'Disconnected by the computer',
   '在电脑端恢复连接后即可继续使用。': 'Resume the connection on your computer to continue.',
+  '无障碍服务未响应': 'Accessibility service is not responding',
+  '中继已连接，等待无障碍服务': 'Relay connected, waiting for Accessibility',
+  '手机暂时无法接受操作。请在系统无障碍设置中关闭再开启 PhoneBridge，然后返回应用。无需重新扫码。':
+      'Phone control is unavailable. In Accessibility settings, turn PhoneBridge off and back on, then return to the app. No new pairing is needed.',
+  '打开无障碍设置': 'Open Accessibility settings',
   '正在恢复连接': 'Restoring connection',
   '授权仍然保留，正在等待系统恢复无障碍服务。':
       'Authorization is retained. Waiting for Android to reconnect the accessibility service.',

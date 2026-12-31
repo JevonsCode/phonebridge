@@ -374,6 +374,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         BridgeSession.localUse.end(LocalPhoneUse.Touch.ACTIVITY)
+        BridgeSession.onOwnerActivityPaused()
         updater?.onPause()
         super.onPause()
     }

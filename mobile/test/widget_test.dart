@@ -16,6 +16,7 @@ void main() {
   var rememberedActions = false, connecting = false;
   var accessibility = true, reconnecting = false;
   bool? accessibilityAuthorized;
+  var stalled = false;
   var lastError = '';
   var usbPending = false;
   var usbHost = false;
@@ -32,6 +33,7 @@ void main() {
     connecting = false;
     accessibility = true;
     accessibilityAuthorized = null;
+    stalled = false;
     lastError = '';
     usbPending = false;
     usbHost = false;
@@ -82,6 +84,7 @@ void main() {
               'usbHostWithoutPhoneBridge': usbHost,
               'adbEnabled': false,
               'accessibilityEnabled': accessibility,
+              if (stalled) 'accessibilityState': 'stalled',
               'accessibilityAuthorized': ?accessibilityAuthorized,
               'reconnecting': reconnecting,
               'connected': connected,
@@ -229,6 +232,30 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('stalled binding remains visible even on an online relay', (
+    tester,
+  ) async {
+    saved = autoReconnect = true;
+    accessibility = false;
+    accessibilityAuthorized = stalled = true;
+    await tester.pumpWidget(const PhoneBridgeApp());
+    await tester.pumpAndSettle();
+    expect(find.text('无障碍服务未响应'), findsOneWidget);
+    expect(find.text('正在恢复连接'), findsNothing);
+    connected = true;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('关闭再开启'), findsOneWidget);
+    expect(find.text('打开无障碍设置'), findsOneWidget);
+    expect(calls.any((c) => c.method == 'openAccessibilitySettings'), false);
+    accessibility = true;
+    stalled = false;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('无障碍服务未响应'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('disabled accessibility replaces the misleading waiting state', (
     tester,

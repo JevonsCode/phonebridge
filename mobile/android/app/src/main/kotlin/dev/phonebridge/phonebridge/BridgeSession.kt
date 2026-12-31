@@ -38,7 +38,8 @@ object BridgeSession {
         var connected: Boolean = false, var connecting: Boolean = false,
         var negotiatedV2: Boolean = false, var legacyNeedsObservation: Boolean = false,
         var error: String = "", var retryAttempt: Int = 0, var retry: Runnable? = null,
-        var connectTimeout: Runnable? = null, var viaUsb: Boolean = false)
+        var connectTimeout: Runnable? = null, var viaUsb: Boolean = false,
+        val standby: Boolean = false)
     private data class Operation(val id: String, val method: String, val transport: Transport,
         val lease: ControlLeaseManager.Lease, val record: TrustedPairing, val generation: Long,
         var timeout: Runnable? = null, var replied: Boolean = false, var invalidated: Boolean = false,
@@ -103,7 +104,7 @@ object BridgeSession {
     val generation: Long get() = operationScope.generation
     val connected: Boolean get() = transports.values.any { it.connected }
     val actionsEnabled: Boolean get() = execution?.let { !it.invalidated && it.record.actionsEnabled }
-        ?: (selectedTransport()?.let { it.record.actionsEnabled && it.connected } == true)
+        ?: (selectedTransport()?.let { !it.standby && it.record.actionsEnabled && it.connected } == true)
     private var context: Context? = null
     private var store: TrustedPairingStore? = null
     private var loaded = false
@@ -124,10 +125,62 @@ object BridgeSession {
     private const val LOCKED_NOTICE = "Waiting for the phone to be unlocked."
     private const val REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     const val STOP_ACTION = "dev.phonebridge.phonebridge.STOP_SESSION"
+    private val binding = BindingRecovery()
+    private var ownerVisible = false
+    private var unresponsive: PhoneAccessibilityService? = null
+    private var nextProbe = 0L
+    private var probeId = 0L
+    private val probeWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var probePending = false
+
+    // The binder call must never block the main thread, socket callbacks or the retry timer.
+    private fun checkBinding() {
+        val candidate = service ?: unresponsive ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now < nextProbe) return
+        nextProbe = now + 3000
+        if (service != null && binding.stale(false, now)) {
+            detach(candidate)
+            unresponsive = candidate
+            binding.state(true, false, now - BindingRecovery.GRACE_MS)
+            tryAutoResume()
+        }
+        if (probePending) return
+        probePending = true
+        val id = ++probeId
+        probeWorker.execute {
+            val healthy = runCatching { candidate.serviceInfo != null && AccessibilityStatus.authorized(candidate) }.getOrDefault(false)
+            main.post {
+                if (id != probeId) return@post
+                probePending = false
+                if (healthy && (service === candidate || unresponsive === candidate)) {
+                    binding.stale(true, SystemClock.elapsedRealtime())
+                    if (unresponsive === candidate) attach(candidate)
+                }
+            }
+        }
+    }
+    // Recovery belongs to the foreground owner even when Android never calls attach.
+    // Polling UI status must not itself create transports.
+    private val recoveryTimer = object : Runnable {
+        override fun run() {
+            if (!ownerVisible || service != null) return
+            val authorized = context?.let { AccessibilityStatus.authorized(it) } == true
+            val state = binding.state(authorized, false, SystemClock.elapsedRealtime())
+            if (!authorized || runCatching { requireOwnerUnlocked() }.isFailure) closeStandby()
+            else if (state == "stalled") tryAutoResume()
+            main.postDelayed(this, 1000)
+        }
+    }
+    private fun scheduleRecovery() {
+        main.removeCallbacks(recoveryTimer)
+        if (ownerVisible && service == null) main.post(recoveryTimer)
+    }
     private val leaseTimer = object : Runnable {
         override fun run() {
+            checkBinding()
             authorityChanged()
-            if (service != null) main.postDelayed(this, 1000)
+            if (service != null || unresponsive != null) main.postDelayed(this, 1000)
         }
     }
 
@@ -188,6 +241,14 @@ object BridgeSession {
     }
 
     fun attach(value: PhoneAccessibilityService) {
+        service?.takeIf { it !== value }?.let(::detach)
+        unresponsive = null
+        probeId++
+        probePending = false
+        binding.stale(true, 0)
+        binding.state(true, true, 0)
+        main.removeCallbacks(recoveryTimer)
+        closeStandby()
         service = value
         initialize(value)
         watchNetwork(value)
@@ -197,6 +258,7 @@ object BridgeSession {
         tryAutoResume()
     }
     fun detach(value: PhoneAccessibilityService) {
+        if (unresponsive === value) { unresponsive = null; probeId++; probePending = false }
         if (service !== value) return
         networkCallback?.let { callback ->
             networkCallback = null
@@ -210,6 +272,7 @@ object BridgeSession {
         authorityChanged()
         transports.values.toList().forEach { close(it, "Accessibility service stopped.") }
         service = null
+        scheduleRecovery()
         main.removeCallbacks(leaseTimer)
         updateAwake()
     }
@@ -219,7 +282,21 @@ object BridgeSession {
         authorityChanged()
         transports.values.toList().forEach { close(it, "Accessibility was interrupted."); scheduleReconnect(it) }
     }
-    fun onOwnerActivityResumed(value: Context) { initialize(value); updateAwake(); tryAutoResume(); showNotification() }
+    private fun closeStandby() {
+        transports.values.filter { it.standby }.forEach { transports.remove(it.id); close(it) }
+    }
+    fun onOwnerActivityPaused() {
+        ownerVisible = false
+        main.removeCallbacks(recoveryTimer)
+        closeStandby()
+    }
+    fun onOwnerActivityResumed(value: Context) {
+        ownerVisible = true
+        initialize(value)
+        updateAwake()
+        if (service == null) scheduleRecovery() else tryAutoResume()
+        showNotification()
+    }
     fun getScreenAwakeMode(): String = awake?.mode ?: "controlling"
     fun setScreenAwakeMode(mode: String) { awake!!.select(mode); updateAwake() }
     private fun updateAwake() { awake?.update(service != null, control.lease != null) }
@@ -229,13 +306,14 @@ object BridgeSession {
 
     fun status(): Map<String, Any> {
         authorityChanged()
+        val authorized = service != null || context?.let { AccessibilityStatus.authorized(it) } == true
+        val state = binding.state(authorized, service != null, SystemClock.elapsedRealtime())
         val selected = selectedTransport()
         val saved = computers.active?.pairing
         val owner = control.lease
-        val authorized = service != null || context?.let { AccessibilityStatus.authorized(it) } == true
         return mapOf("accessibilityEnabled" to (service != null), "connected" to connected,
             "accessibilityAuthorized" to authorized,
-            "accessibilityState" to AccessibilityStatus.state(authorized, service != null),
+            "accessibilityState" to state,
             "foregroundProtected" to (service?.foregroundProtected == true),
             "connectedComputerCount" to transports.values.count { it.connected },
             "waitingCount" to control.pendingTaskCount, "localUseActive" to localUse.active,
@@ -244,7 +322,7 @@ object BridgeSession {
             "connectedPhoneCount" to ((transports[owner?.computerId]?.takeIf { it.connected }
                 ?: selected?.takeIf { it.connected } ?: transports.values.firstOrNull { it.connected })?.peerPhoneCount ?: 1),
             "selectedConnecting" to (selected?.connecting == true || selected?.retry != null),
-            "selectedActionsEnabled" to (selected?.record?.actionsEnabled == true),
+            "selectedActionsEnabled" to (selected?.standby == false && selected.record.actionsEnabled),
             "lastError" to (selected?.error?.ifEmpty { null } ?: globalError), "endpoint" to (selected?.record?.endpoint ?: ""),
             "hasSavedPairing" to (saved != null), "savedEndpoint" to (saved?.endpoint ?: ""),
             "activeComputerId" to (computers.activeId ?: ""), "computerName" to (computers.active?.name ?: ""),
@@ -579,17 +657,31 @@ object BridgeSession {
             }
         } catch (_: Exception) { globalError = "Could not persist Stop. Forget this computer before closing PhoneBridge." }
     }
+    private fun mayStandby(record: TrustedPairing) = service == null && ownerVisible &&
+        BindingRecovery.standby(ownerVisible, context?.let { AccessibilityStatus.authorized(it) } == true,
+            record.resumeAllowed, EndpointPolicy.isRelay(record.endpoint))
+
+    private fun requireTransport(record: TrustedPairing, standby: Boolean) {
+        if (!standby) { requireReady(); return }
+        if (!mayStandby(record)) throw BridgeFailure("ACCESSIBILITY_DISABLED", "Accessibility is unavailable.")
+        requireOwnerUnlocked()
+        val manager = context!!.getSystemService(NotificationManager::class.java)
+        OperationPolicy.requireNotifications(manager.areNotificationsEnabled(), manager.getNotificationChannel(CHANNEL)?.importance)
+    }
+
     private fun tryAutoResume() {
-        if (service == null || !loaded) return
-        computers.entries.filter { it.pairing.resumeAllowed }.forEach { c ->
+        if (!loaded) return
+        computers.entries.filter { it.pairing.resumeAllowed }
+            .sortedByDescending { EndpointPolicy.isRelay(it.pairing.endpoint) }.forEach { c ->
+            if (service == null && !mayStandby(c.pairing)) return@forEach
             // A live or opening transport is unaffected by the current lock state; tagging it
             // with "waiting for unlock" left a stale notice beside "connected" (issue #16).
             val existing = transports[c.id]
             if (existing?.connected == true || existing?.connecting == true) return@forEach
-            try { requireReady(); ensureTransport(c.id, c.pairing) }
+            try { ensureTransport(c.id, c.pairing) }
             catch (e: BridgeFailure) {
                 if (e.code == "DEVICE_LOCKED") {
-                    val t = transports.getOrPut(c.id) { Transport(c.id, c.pairing, ++serial) }
+                    val t = transports.getOrPut(c.id) { Transport(c.id, c.pairing, ++serial, standby = service == null) }
                     t.error = LOCKED_NOTICE; scheduleReconnect(t)
                 }
             }
@@ -675,9 +767,10 @@ object BridgeSession {
         val old = transports[id]
         if (old?.connected == true || old?.connecting == true || old?.retry != null) return
         // Fail before replacing the retry owner, so a newly locked phone keeps its retry timer.
-        requireReady()
+        val standby = service == null
+        requireTransport(record, standby)
         old?.let { close(it) }
-        val t = Transport(id, record, ++serial, retryAttempt = old?.retryAttempt ?: 0)
+        val t = Transport(id, record, ++serial, retryAttempt = old?.retryAttempt ?: 0, standby = standby)
         transports[id] = t
         open(t)
     }
@@ -686,7 +779,7 @@ object BridgeSession {
         return active === t && TransportLifecyclePolicy.isCurrent(t.serial, active?.serial, expectedSocket, active?.socket)
     }
     private fun open(t: Transport) {
-        requireReady()
+        requireTransport(t.record, t.standby)
         t.connecting = true
         t.network = runCatching { context?.getSystemService(ConnectivityManager::class.java)?.activeNetwork }.getOrNull()
         showNotification()
@@ -718,11 +811,11 @@ object BridgeSession {
     }
 
     private fun connectSocket(t: Transport, client: OkHttpClient, route: String) {
-        val native = requireReady()
+        requireTransport(t.record, t.standby)
         val listener = object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) { main.post {
                 if (!current(t) || t.socket !== ws) { ws.cancel(); return@post }
-                try { native.requireUnlocked(); requireNotifications(native) }
+                try { requireTransport(t.record, t.standby) }
                 catch (_: BridgeFailure) { lost(t, LOCKED_NOTICE); return@post }
                 val system = response.header("X-PhoneBridge-System")
                 if (system in setOf("macOS", "Windows", "Linux", "Other") && entry(t.id)?.systemName != system && entry(t.id) != null) {
@@ -742,11 +835,12 @@ object BridgeSession {
                         }
                     } }
                 }
-                val hello = JSONObject().put("type", "hello").put("protocol", 1).put("device", "Android").put("readOnly", !t.record.actionsEnabled)
+                val hello = JSONObject().put("type", "hello").put("protocol", 1).put("device", "Android").put("readOnly", t.standby || !t.record.actionsEnabled)
                 t.negotiatedV2 = response.header("X-PhoneBridge-Protocol") == "2"
                 if (t.negotiatedV2) hello.put("protocol", 2).put("deviceId", deviceId)
                     .put("device", Build.MODEL).put("capabilities", JSONArray(listOf("multi_device", "control_lease", "control_queue", "element_actions", "state_v2", "display_awake", "clipboard", "selectors", "image_coordinates", "text_actions", "control_renew", "phone_count")))
-                if (t.negotiatedV2 && entry(t.id) != null) {
+                if (t.standby) hello.put("capabilities", JSONArray())
+                else if (t.negotiatedV2 && entry(t.id) != null) {
                     t.fileChannel = RelayFileChannel { frame ->
                         main.post {
                             if (current(t) && t.connected && t.socket === ws && !ws.send(frame.toString())) t.fileChannel?.close()
@@ -847,13 +941,13 @@ object BridgeSession {
         discoveries[t.id] = attempt
     }
     private fun scheduleReconnect(t: Transport) {
-        if (!current(t) || !transportEnabled(t) || service == null || t.connected || t.connecting || t.retry != null) return
+        if (!current(t) || !transportEnabled(t) || (service == null && !mayStandby(t.record)) || t.connected || t.connecting || t.retry != null) return
         t.retry = Runnable {
             t.retry = null
             if (!current(t) || !transportEnabled(t)) return@Runnable
             try { ensureTransport(t.id, entry(t.id)?.pairing ?: t.record) }
             catch (_: Exception) { scheduleReconnect(t) }
-        }.also { main.postDelayed(it, ReconnectPolicy.delayMillis(t.retryAttempt++)) }
+        }.also { main.postDelayed(it, BindingRecovery.delay(EndpointPolicy.isRelay(t.record.endpoint), t.retryAttempt++)) }
         showNotification()
     }
     private fun lost(t: Transport, error: String) {
@@ -909,6 +1003,13 @@ object BridgeSession {
     private fun receive(t: Transport, text: String) {
         if (!t.connected) return
         val request = try { JSONObject(text) } catch (_: Exception) { pause(t, "Invalid command format."); return }
+        if (t.standby) {
+            // Never grant control, read screen contents, or accept files on a standby socket.
+            val id = request.opt("id") as? String ?: return
+            if (id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) send(t, id, null,
+                BridgeFailure("ACCESSIBILITY_DISABLED", "Accessibility is unavailable."))
+            return
+        }
         if (t.fileChannel != null && !request.has("method") && request.optString("type") in setOf("file_chunk", "file_error", "file_ack", "file_ready", "file_cancel")) {
             if (request.optString("type") == "file_cancel") fileInbox?.cancelFromComputer(request.optString("id"), t.serial)
             else t.fileChannel?.onFrame(request)
@@ -1037,7 +1138,7 @@ object BridgeSession {
     private fun sendStatus(t: Transport) {
         if (!current(t)) return
         val owner = control.lease
-        val message = TransportStatusPolicy.message(t.negotiatedV2, t.connected, t.record.actionsEnabled,
+        val message = TransportStatusPolicy.message(t.negotiatedV2, t.connected, !t.standby && t.record.actionsEnabled,
             t.id, owner?.computerId, owner?.name, control.waitingCount) ?: return
         val socket = t.socket ?: return
         if (!socket.send(message.toString())) main.post {
