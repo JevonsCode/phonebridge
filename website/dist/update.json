@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "versionName": "0.13.0",
-  "versionCode": 4050,
-  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.13.0/phonebridge-0.13.0-arm64.apk",
-  "sha256": "63ede0d3cf036906efdf2d6efcd2a427bc5fc67b4651fdd8fe16f670b8538ff3",
+  "versionName": "0.13.1",
+  "versionCode": 4051,
+  "apkUrl": "https://github.com/JevonsCode/phonebridge/releases/download/v0.13.1/phonebridge-0.13.1-arm64.apk",
+  "sha256": "16d2250feafa2bc0af273eb6ba84c83da89fbe9963898659cafbb61e67942c98",
   "size": 39103244,
-  "notes": "电脑和安卓手机都升级到 0.13.0 后，可通过局域网或中继加密发送图片、视频、文档等文件到手机，单个文件最大 1 GiB。手机仍按原有授权接收。传输时可查看进度，保存前可取消。\n\n断网后保持两端应用运行，10 分钟内用原配对和原连接方式重连，即可从已接收的位置继续传输。\n\n支持 Android 11 及以上 ARM64 设备。改进多窗口下的截图范围。系统照片选择器需要你在手机上手动选择。"
+  "notes": "修复 Android 无障碍服务已授权但未绑定时，首页长时间停留在“正在恢复连接”的问题。等待 8 秒后会提示检查系统无障碍设置，恢复绑定后自动重连已启用的电脑。\n\n已配对并启用的中继优先尝试连接，重试间隔最长 8 秒。无障碍未就绪时，手机解锁且 PhoneBridge 位于前台可维持中继待机，期间不接受读取、控制或文件传输。仅有局域网配对时，需要单独配对中继。\n\n适用于 Android 11 及以上 ARM64 设备，桌面端可继续使用 0.13.0。"
 }

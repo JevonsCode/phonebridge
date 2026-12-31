@@ -27,14 +27,20 @@ class AppUpdaterTest {
         .put("size", bytes.size).put("notes", "Test release").toString()
 
     @Test fun closingPooledConnectionNeverPerformsSocketIoOnActivityThread() {
-        val address = Collections.list(NetworkInterface.getNetworkInterfaces())
-            .flatMap { Collections.list(it.inetAddresses) }.filterIsInstance<Inet4Address>()
-            .first { UpdateProtocol.privateIpv4(it.hostAddress) }.hostAddress!!
+        // Keep a valid private fixture URL, but route only this test socket to
+        // loopback. Interface order and system proxies must not own its lifetime.
+        val loopback = java.net.InetAddress.getLoopbackAddress()
+        val server = ServerSocket(0, 1, loopback).apply { soTimeout = 5000 }
+        val origin = "http://192.168.1.2:${server.localPort}"
         val owner = Thread.currentThread()
         val closedBy = AtomicReference<Thread?>()
         val socketClosed = CountDownLatch(1)
         val factory = object : javax.net.SocketFactory() {
             override fun createSocket(): Socket = object : Socket() {
+                override fun connect(endpoint: java.net.SocketAddress, timeout: Int) {
+                    check((endpoint as java.net.InetSocketAddress).port == server.localPort)
+                    super.connect(java.net.InetSocketAddress(loopback, server.localPort), timeout)
+                }
                 override fun close() {
                     closedBy.compareAndSet(null, Thread.currentThread())
                     super.close()
@@ -46,8 +52,6 @@ class AppUpdaterTest {
             override fun createSocket(h: java.net.InetAddress, p: Int): Socket = error("Unused overload")
             override fun createSocket(h: java.net.InetAddress, p: Int, l: java.net.InetAddress, lp: Int): Socket = error("Unused overload")
         }
-        val server = ServerSocket(0).apply { soTimeout = 5000 }
-        val origin = "http://$address:${server.localPort}"
         val error = AtomicReference<Throwable?>()
         val thread = Thread {
             try {
@@ -64,7 +68,7 @@ class AppUpdaterTest {
                 }
             } catch (failure: Throwable) { error.set(failure) }
         }.apply { isDaemon = true; start() }
-        val client = okhttp3.OkHttpClient.Builder().socketFactory(factory).build()
+        val client = okhttp3.OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).socketFactory(factory).build()
         val protocol = UpdateProtocol("$origin/update.json", client)
         try {
             protocol.check()

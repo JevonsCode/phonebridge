@@ -6,6 +6,10 @@ PhoneBridge lets your AI assistant inspect a screen, take screenshots, tap, swip
 
 [Official website](https://jevonscode.github.io/phonebridge/en/) · [Download for Android, Windows or Mac](https://jevonscode.github.io/phonebridge/en/#downloads) · [Report an issue](https://github.com/JevonsCode/phonebridge/issues)
 
+## Android 0.13.1
+
+If Accessibility is enabled but has not bound after 8 seconds, PhoneBridge shows recovery instructions. With the phone unlocked and the app in the foreground, an enabled relay can reconnect in standby. Reading, control and file transfers remain blocked until Accessibility is ready. LAN-only pairings need a separate relay pairing. Desktop 0.13.0 remains compatible.
+
 ## Desktop and Android 0.13.0
 
 Update both the desktop and Android apps to 0.13.0 to send files up to 1 GiB each to your phone over LAN or relay. Transfers are encrypted and respect your phone’s approval settings. Track progress or cancel before saving.
@@ -37,7 +41,7 @@ Carousels, automatic scrolling and text updates no longer keep pausing control. 
 - **Pair more easily.** The QR code stays still until it changes. Timed codes show the time left. Android shows local and relay connections on equal-height cards.
 - **Use the connection you need.** Local connections remain the default. The experimental relay requires both devices to reach the same endpoint. [iPhone and iPad testing](docs/iphone.md) still requires a Mac, Xcode and a reachable device.
 
-[Desktop 0.13.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.13.0) · [Android 0.13.0](https://github.com/JevonsCode/phonebridge/releases/tag/v0.13.0)
+[Desktop 0.13.0](https://github.com/JevonsCode/phonebridge/releases/tag/desktop-v0.13.0) · [Android 0.13.1](https://github.com/JevonsCode/phonebridge/releases/tag/v0.13.1)
 
 ## Install and pair
 
